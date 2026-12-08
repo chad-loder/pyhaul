@@ -294,6 +294,8 @@ class TestMainMissingBackend:
 
 class TestMainSuccessfulDownload:
     def test_success_returns_zero(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        pytest.importorskip("niquests")
+
         def mock_haul(dest: Path, client: object, url: str, state: HaulState, headers: dict[str, str]) -> CompleteHaul:
             state.valid_length = 1024
             return _make_complete_haul()
@@ -306,6 +308,7 @@ class TestMainSuccessfulDownload:
 
 class TestMainPartialHaul:
     def test_partial_retries_then_gives_up(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        pytest.importorskip("niquests")
         call_count = 0
 
         def mock_haul(dest: Path, client: object, url: str, state: HaulState, headers: dict[str, str]) -> CompleteHaul:

@@ -2028,6 +2028,12 @@ test = [
     { name = "urllib3" },
     { name = "wreq" },
 ]
+test-tools = [
+    { name = "anyio" },
+    { name = "hypothesis" },
+    { name = "pytest" },
+    { name = "pytest-cov" },
+]
 
 [package.metadata]
 requires-dist = [
@@ -2088,6 +2094,12 @@ test = [
     { name = "types-requests", specifier = ">=2.33.0.20260906" },
     { name = "urllib3", specifier = ">=2.0" },
     { name = "wreq", specifier = ">=0.11" },
+]
+test-tools = [
+    { name = "anyio", specifier = ">=4.15.1" },
+    { name = "hypothesis", specifier = ">=6.168.4" },
+    { name = "pytest", specifier = ">=9.1.1" },
+    { name = "pytest-cov", specifier = ">=7.1.0" },
 ]
 
 [[package]]
