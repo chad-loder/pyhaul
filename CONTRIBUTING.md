@@ -99,7 +99,7 @@ The `lint` recipe runs Python, shell, and markdown linters together.
 from `just --list` but still directly callable:
 
 ```bash
-just _lint-py         # ruff + mypy + pyright + ty + validate-pyproject + interrogate + semgrep
+just _lint-py         # ruff + mypy + pyright + ty + validate-pyproject + interrogate
 just _lint-sh         # shellcheck
 just _lint-docs       # rumdl (markdown)
 just _lint-spell      # codespell
@@ -123,7 +123,7 @@ Hooks are split into two stages so WIP commits stay fast:
 | **pre-commit** | every `git commit` | ruff (lint + format with auto-fix), trailing whitespace, line endings, merge conflicts, large files, commit signing | <1 s |
 | **pre-push** | every `git push` | YAML / TOML / JSON structure, actionlint, zizmor (workflow security), GitHub workflow schemas, Renovate config | ~5 s |
 
-Heavier project-aware tools (mypy, pyright, codespell, semgrep, etc.)
+Heavier project-aware tools (mypy, pyright, codespell, etc.)
 run only in CI and in `just lint` — they're not in the hooks, so local
 iteration stays snappy.
 

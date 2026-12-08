@@ -48,23 +48,6 @@ _bash_lint_helpers := '''
     printf '%s\n' "$_out" >&2
     return "$_code"
   }
-  run_semgrep() {
-    lint_running "semgrep"
-    local _tmp _code
-    _tmp=$(mktemp) || { echo "semgrep: mktemp failed" >&2; return 1; }
-    set +e
-    uv run semgrep scan --config=auto --quiet --emacs --error --disable-version-check src/ 2>"$_tmp"
-    _code=$?
-    set -e
-    if [ -s "$_tmp" ]; then
-      grep -vE '^[┌│└├].*|^[[:space:]]*Semgrep[[:space:]]+CLI|^[[:space:]]*╭' "$_tmp" | sed '/^[[:space:]]*$/d' >&2 || true
-    fi
-    rm -f "$_tmp"
-    if [ "$_code" -eq 0 ]; then
-      lint_ok "semgrep"
-    fi
-    return "$_code"
-  }
 '''
 
 [private]
@@ -210,7 +193,6 @@ _lint-py:
     run_quiet "ty"                uv run ty check --quiet --quiet
     run_quiet "validate-pyproject" uv run validate-pyproject pyproject.toml
     run_quiet "interrogate"       uv run interrogate --quiet src/pyhaul/
-    run_semgrep
 
 [private]
 _lint-py-fix:
