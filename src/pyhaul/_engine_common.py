@@ -50,6 +50,8 @@ from pyhaul.transport._headers import TransportHeaders
 
 DEFAULT_CHUNK = 1 << 16  # 64 KiB
 DEFAULT_FLUSH = 1 << 20  # 1 MiB
+# macOS has no fdatasync, and its fsync leaves data in the drive's cache. F_FULLFSYNC
+# would empty it, but is slow at one sync per DEFAULT_FLUSH.
 datasync = getattr(os, "fdatasync", os.fsync)
 
 logger = logging.getLogger(__name__)
@@ -288,6 +290,9 @@ def _resource_change(prep: PrepareHaul, *, length: int | None, etag: ETag) -> st
 
     Servers may ignore ``If-Range``, so a 206 alone doesn't prove that the
     resource is unchanged. A weak stored tag uses weak comparison.
+
+    Without a stored ETag only the length is compared, so a replacement of
+    the same size goes unnoticed.
     """
     if length is not None and prep.stored_length is not None and length != prep.stored_length:
         return f"length was {prep.stored_length}, now {length}"
@@ -428,7 +433,8 @@ def _plan_206(
     hb = HashBuilder(block_size=prep.block_size, initial_hashes=prep.hashes)
 
     # Every resume checks the block that was written last: the partial one,
-    # which the hasher also needs, or else the last full one.
+    # which the hasher also needs, or else the last full one. Earlier blocks
+    # are not re-read: each retry would then read the whole file.
     tail_start = len(prep.hashes) * prep.block_size
     if prep.cursor > tail_start:
         tail = _read_part(prep.part_path, tail_start, prep.cursor - tail_start)
@@ -516,6 +522,10 @@ def open_part_file(plan: StreamPlan, part_path: Path) -> int:
     """Open (or create) the ``.part`` file, allocate, and seek to cursor.
 
     Returns an ``os``-level file descriptor.  The caller MUST close it.
+
+    Takes no lock.  Two downloads to one destination at the same time write
+    over each other, and the slower one can change the faster one's finished
+    file; callers must run one download per destination.
     """
     part_path.parent.mkdir(parents=True, exist_ok=True)
     if plan.cursor == 0:
