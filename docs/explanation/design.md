@@ -19,8 +19,8 @@
    describes the entire representation from byte 0 while we asked for a resume,
    pyhaul treats that like **200** (same cursor reset).
 5. **416 Range Not Satisfiable** — the server's reported total matches
-   the cursor (already complete) or the representation shrank (checkpoint
-   reset, next call restarts).
+   the cursor (already complete, or an empty file) or the representation
+   shrank (checkpoint reset, next call restarts).
 
 The engine handles each case without caller intervention.
 

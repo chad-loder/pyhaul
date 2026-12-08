@@ -70,7 +70,7 @@ class ContentRange:
         return self.end - self.start + 1
 
 
-def parse_content_range(raw: str) -> ContentRange:  # noqa: C901
+def parse_content_range(raw: str) -> ContentRange:
     """Parse a Content-Range header value.
 
     Raises :class:`ContentRangeParseError` on invalid or ambiguous input.
@@ -92,10 +92,7 @@ def parse_content_range(raw: str) -> ContentRange:  # noqa: C901
     # Try unsatisfied form first (bytes */N).
     m = _UNSATISFIED_RE.match(stripped)
     if m is not None:
-        instance_length = int(m.group(1))
-        if instance_length <= 0:
-            raise ContentRangeParseError(f"unsatisfied instance-length must be positive: {stripped!r}")
-        return ContentRange(start=None, end=None, instance_length=instance_length)
+        return ContentRange(start=None, end=None, instance_length=int(m.group(1)))
 
     # Try satisfied form (bytes start-end/length_or_star).
     m = _SATISFIED_RE.match(stripped)

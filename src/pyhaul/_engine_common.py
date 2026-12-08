@@ -305,6 +305,9 @@ def _on_416(
             if change := _resource_change(prep, length=cr.instance_length, etag=resp_etag or prep.stored_etag):
                 _restart(prep, state, f"resource changed: {change}")
 
+            if prep.cursor == 0:  # an empty file, so no earlier call had to create .part
+                prep.part_path.parent.mkdir(parents=True, exist_ok=True)
+                prep.part_path.touch()
             _trim_part_file(prep.part_path, prep.cursor)
 
             # Re-read for tree hash
