@@ -1410,6 +1410,15 @@ parsing.</li>
 <li>Jump to <code>HeaderSize</code> and read the remaining bytes as a flat list of
    32-byte hashes.</li>
 </ol>
+<p>The first 40 bytes have no CRC, so a reader MUST treat the file as damaged, and
+start over from byte 0, unless:</p>
+<ul>
+<li><code>HeaderSize</code> is at least 40 and at most the file size.</li>
+<li><code>BlockSize</code> is at least 1 byte and at most 1 GiB.</li>
+<li>The number of hashes is exactly <code>Cursor / BlockSize</code>, rounded down.</li>
+<li>There is a <code>TailHash</code> if <code>Cursor % BlockSize &gt; 0</code>.</li>
+<li><code>Start</code> is <code>0</code>, the only value pyhaul writes.</li>
+</ul>
 <h3 id="43-resume-validation">4.3. Resume Validation<a class="headerlink" href="#43-resume-validation" title="Permanent link">&para;</a></h3>
 <p>Before appending network data, the engine MUST validate:</p>
 <ol>
