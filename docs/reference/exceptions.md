@@ -1,8 +1,16 @@
 # Exceptions
 
-All pyhaul exceptions inherit from `HaulError`. Transport errors from the
-underlying HTTP library (e.g. `httpx.ReadTimeout`, `requests.ConnectionError`)
-pass through **unwrapped** — you catch the types you already know.
+## When a download fails
+
+| What happened | What you get | What to do |
+| --- | --- | --- |
+| Network problem, like a dropped connection or a timeout | `PartialHaulError` | Call `haul()` again to resume |
+| Server is busy, like a 429 or 503 | `UnexpectedStatusError` with `is_transient` set | Wait at least `retry_after_seconds`, if the server sent it, then call `haul()` again. Give up if that's too long |
+| Any other HTTP error, like a 404 | `UnexpectedStatusError` | Usually, give up |
+| Anything else your HTTP library raises, like a bad certificate | That same exception, unchanged | Handle it as you already do |
+
+pyhaul raises a few rarer errors of its own, such as `DestinationError` for a bad
+path. They all inherit from `HaulError`.
 
 ## Exception hierarchy
 
@@ -20,14 +28,14 @@ HaulError
 
 | Exception | When | Retryable? |
 | --- | --- | --- |
-| `PartialHaulError` | Stream ended before all bytes arrived. | Yes — call `haul()` again; progress is saved |
+| `PartialHaulError` | Retryable network error: dropped or refused connection, timeout, incomplete download. | Yes — call `haul()` again; progress is saved |
 | `UnexpectedStatusError` | Server returned a non-download status (408, 429, 5xx, 404, …). | Lets caller decide — check `exc.is_transient` / `exc.is_server_error` |
 | `ServerMisconfiguredError` | Server violated HTTP in a way that prevents safe resume. | No |
 | `ContentRangeError` | 206 `Content-Range` doesn't match the requested range. | Often yes |
 | `ControlFileError` | `.part.ctrl` is corrupt or version-mismatched. | Auto-recovers — corrupt checkpoint is discarded on next attempt |
 | `DestinationError` | Destination path can't accommodate sidecar files. | No — fix the path |
-| *(native)* | Transport errors (`httpx.ReadTimeout`, `requests.ConnectionError`, etc.) pass through unwrapped. | Usually yes |
-| `TransportError` | Translated adapter / client I/O failure (timeout, TLS, reset, …) before pyhaul can complete the response. | Usually yes |
+| *Your HTTP library's exception* | Errors a retry won't fix, like a bad certificate. | No |
+| `TransportError` | Only for authors of [custom adapters](../guides/custom-transport.md#error-mapping-optional-but-recommended). | — |
 
 ## Details
 

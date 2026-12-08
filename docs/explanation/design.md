@@ -123,8 +123,8 @@ This design means:
 - **Your session is borrowed, not owned.** pyhaul never creates,
   configures, or closes sessions. Auth headers, proxy config, connection
   pools — everything passes through unchanged.
-- **Transport errors propagate unwrapped.** `httpx.ReadTimeout` stays
-  `httpx.ReadTimeout`. You catch the types you already know.
+- **Retryable network errors raise `PartialHaulError`**, whichever library you
+  use. See [Exception design](#exception-design).
 - **Custom transports are easy.** Implement [`TransportSession`][pyhaul.transport.protocols.TransportSession]
   (three methods) and register it. See [Writing a Custom Adapter](../guides/custom-transport.md).
 
@@ -135,7 +135,8 @@ For the supported client types and per-adapter notes, see
 
 pyhaul's exception hierarchy separates retryable from non-retryable errors:
 
-- [`PartialHaulError`][pyhaul._types.PartialHaulError] — the stream ended early, but progress is saved. Retry.
+- [`PartialHaulError`][pyhaul._types.PartialHaulError] — a retryable network error, for example a dropped
+  connection or a timeout. Progress is saved. Retry.
 - [`UnexpectedStatusError`][pyhaul._types.UnexpectedStatusError] — server returned a non-download status
   (408, 425, 429, many 5xx, CDN-specific codes, 404, …). Check `exc.is_transient` (or `exc.is_server_error` for any HTTP 5xx) to decide whether to retry,
   and inspect `exc.retry_after` / `exc.retry_after_seconds` for server-requested backoff.
@@ -144,8 +145,8 @@ pyhaul's exception hierarchy separates retryable from non-retryable errors:
 - [`ControlFileError`][pyhaul._types.ControlFileError] — the checkpoint file is corrupt. Auto-recovers on next
   attempt.
 
-Transport errors from the underlying HTTP library pass through unwrapped to
-preserve the caller's existing error-handling code.
+Errors a retry won't fix, like a bad certificate, surface as the exception your
+HTTP library already raises, so your existing error handling keeps working.
 
 For the full exception table, see [Exceptions Reference](../reference/exceptions.md).
 
@@ -242,7 +243,7 @@ needs to be re-read and verified against its stored tail hash. All
 previously completed blocks are trusted via their stored digests. This makes
 resume validation O(block_size), not O(file_size).
 
-On completion, the final file hash is computed as
+On completion, `CompleteHaul.tree_hash` is computed as
 `SHA-256(concatenated block hashes)`, formatted as `<hex>-<count>`. This is
 a tree hash — the digest of digests — not a flat hash of the file content.
 It can be computed incrementally without ever holding the entire file in

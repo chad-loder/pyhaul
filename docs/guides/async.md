@@ -25,6 +25,7 @@ non-I/O logic with the sync path.
     ```python
     import asyncio
     import httpx
+    from pathlib import Path
     from pyhaul import haul_async
 
 
@@ -35,7 +36,7 @@ non-I/O logic with the sync path.
                 client,
                 dest="file.bin",
             )
-            print(f"done: sha256={result.sha256[:16]}…")
+            print(f"done: {Path('file.bin').stat().st_size:,} bytes")
 
 
     asyncio.run(main())
@@ -46,6 +47,7 @@ non-I/O logic with the sync path.
     ```python
     import asyncio
     import aiohttp
+    from pathlib import Path
     from pyhaul import haul_async
 
 
@@ -56,7 +58,7 @@ non-I/O logic with the sync path.
                 session,
                 dest="file.bin",
             )
-            print(f"done: sha256={result.sha256[:16]}…")
+            print(f"done: {Path('file.bin').stat().st_size:,} bytes")
 
 
     asyncio.run(main())
@@ -67,6 +69,7 @@ non-I/O logic with the sync path.
     ```python
     import asyncio
     import niquests
+    from pathlib import Path
     from pyhaul import haul_async
 
 
@@ -77,7 +80,7 @@ non-I/O logic with the sync path.
                 session,
                 dest="file.bin",
             )
-            print(f"done: sha256={result.sha256[:16]}…")
+            print(f"done: {Path('file.bin').stat().st_size:,} bytes")
 
 
     asyncio.run(main())
@@ -88,6 +91,7 @@ non-I/O logic with the sync path.
     ```python
     import asyncio
     import wreq
+    from pathlib import Path
     from pyhaul import haul_async
 
 
@@ -98,7 +102,7 @@ non-I/O logic with the sync path.
                 client,
                 dest="file.bin",
             )
-            print(f"done: sha256={result.sha256[:16]}…")
+            print(f"done: {Path('file.bin').stat().st_size:,} bytes")
 
 
     asyncio.run(main())
@@ -270,6 +274,10 @@ files concurrently:
 Each `haul_async()` call manages its own checkpoint independently. A crash
 partway through leaves each file in a separately resumable state.
 
+These examples retry only network errors. A busy server (429 or 503) raises
+`UnexpectedStatusError`, which cancels the rest of the group. To wait and retry
+instead, see [Transient HTTP status errors](retry.md#transient-http-status-errors).
+
 ## Limiting concurrency with Semaphore
 
 When downloading many files, limit concurrency to avoid overwhelming the
@@ -349,120 +357,8 @@ server or exhausting file descriptors:
 
 ## Async with tenacity
 
-[tenacity](https://tenacity.readthedocs.io/) supports async natively. Decorate
-an `async def` and tenacity handles the await:
-
-=== "httpx"
-
-    ```python
-    from tenacity import (
-        retry,
-        retry_if_exception,
-        stop_after_attempt,
-        wait_exponential_jitter,
-    )
-    import httpx
-    from pyhaul import haul_async, PartialHaulError, UnexpectedStatusError
-
-
-    def _retryable(exc: BaseException) -> bool:
-        if isinstance(exc, (PartialHaulError, httpx.TransportError)):
-            return True
-        return isinstance(exc, UnexpectedStatusError) and exc.is_transient
-
-
-    @retry(
-        retry=retry_if_exception(_retryable),
-        wait=wait_exponential_jitter(initial=2, max=60),
-        stop=stop_after_attempt(10),
-    )
-    async def download(client: httpx.AsyncClient, url: str, dest: str):
-        return await haul_async(url, client, dest=dest)
-    ```
-
-=== "aiohttp"
-
-    ```python
-    from tenacity import (
-        retry,
-        retry_if_exception,
-        stop_after_attempt,
-        wait_exponential_jitter,
-    )
-    import aiohttp
-    from pyhaul import haul_async, PartialHaulError, UnexpectedStatusError
-
-
-    def _retryable(exc: BaseException) -> bool:
-        if isinstance(exc, (PartialHaulError, aiohttp.ClientError)):
-            return True
-        return isinstance(exc, UnexpectedStatusError) and exc.is_transient
-
-
-    @retry(
-        retry=retry_if_exception(_retryable),
-        wait=wait_exponential_jitter(initial=2, max=60),
-        stop=stop_after_attempt(10),
-    )
-    async def download(session: aiohttp.ClientSession, url: str, dest: str):
-        return await haul_async(url, session, dest=dest)
-    ```
-
-=== "niquests"
-
-    ```python
-    from tenacity import (
-        retry,
-        retry_if_exception,
-        stop_after_attempt,
-        wait_exponential_jitter,
-    )
-    import niquests
-    from pyhaul import haul_async, PartialHaulError, UnexpectedStatusError
-
-
-    def _retryable(exc: BaseException) -> bool:
-        if isinstance(exc, (PartialHaulError, niquests.RequestException)):
-            return True
-        return isinstance(exc, UnexpectedStatusError) and exc.is_transient
-
-
-    @retry(
-        retry=retry_if_exception(_retryable),
-        wait=wait_exponential_jitter(initial=2, max=60),
-        stop=stop_after_attempt(10),
-    )
-    async def download(session: niquests.AsyncSession, url: str, dest: str):
-        return await haul_async(url, session, dest=dest)
-    ```
-
-=== "wreq"
-
-    ```python
-    from tenacity import (
-        retry,
-        retry_if_exception,
-        stop_after_attempt,
-        wait_exponential_jitter,
-    )
-    import wreq
-    from pyhaul import haul_async, PartialHaulError, UnexpectedStatusError
-
-
-    def _retryable(exc: BaseException) -> bool:
-        if isinstance(exc, (PartialHaulError, wreq.ConnectionError, wreq.ConnectionResetError, wreq.TimeoutError)):
-            return True
-        return isinstance(exc, UnexpectedStatusError) and exc.is_transient
-
-
-    @retry(
-        retry=retry_if_exception(_retryable),
-        wait=wait_exponential_jitter(initial=2, max=60),
-        stop=stop_after_attempt(10),
-    )
-    async def download(client: wreq.Client, url: str, dest: str):
-        return await haul_async(url, client, dest=dest)
-    ```
+[tenacity](https://tenacity.readthedocs.io/) supports async natively. The
+[retry guide](retry.md#tenacity) has an example that works with every client.
 
 ## Mixing sync clients with asyncio
 
@@ -475,6 +371,7 @@ to run the sync `haul()` in a thread without blocking the event loop:
     ```python
     import asyncio
     import urllib3
+    from pathlib import Path
     from pyhaul import haul
 
 
@@ -486,7 +383,7 @@ to run the sync `haul()` in a thread without blocking the event loop:
             pool,
             dest="file.bin",
         )
-        print(f"done: sha256={result.sha256[:16]}…")
+        print(f"done: {Path('file.bin').stat().st_size:,} bytes")
         pool.clear()
 
 
@@ -498,6 +395,7 @@ to run the sync `haul()` in a thread without blocking the event loop:
     ```python
     import asyncio
     import requests
+    from pathlib import Path
     from pyhaul import haul
 
 
@@ -509,7 +407,7 @@ to run the sync `haul()` in a thread without blocking the event loop:
                 session,
                 dest="file.bin",
             )
-            print(f"done: sha256={result.sha256[:16]}…")
+            print(f"done: {Path('file.bin').stat().st_size:,} bytes")
 
 
     asyncio.run(main())
@@ -531,6 +429,10 @@ so you can push updates over websockets or similar without wrapping each call in
 download's critical path.
 
 [`haul()`][pyhaul.engine.haul] still accepts only synchronous callbacks.
+
+The first call comes as soon as the response headers arrive, before any of the
+file is downloaded, so your UI can show the total and the resume position while
+it waits for the first chunk.
 
 Pass a [`HaulState`][pyhaul.HaulState] to track progress. Example with a sync hook:
 

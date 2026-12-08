@@ -246,20 +246,23 @@ behavior, catch your library's exceptions and re-raise as:
 - `TransportTLSError` — certificate or TLS handshake failures
 - `TransportUnsupportedError` — unsupported protocol/scheme
 
-This is optional. If you don't map errors, your library's native exceptions
-propagate through to the caller (which is fine — pyhaul's "transport errors
-pass through unwrapped" guarantee still holds).
+`haul()` turns `TransportConnectionError`, and any `TransportError` during the
+download, into `PartialHaulError`. For the others it raises your library's
+exception, so use `raise ... from exc`. If you don't map errors, a lost
+connection raises your library's exception instead of `PartialHaulError`, and
+retry loops need to catch that too.
 
 ## Testing your adapter
 
-The simplest test: download a small file and verify the hash:
+The simplest test: download a small file and check its size:
 
 ```python
+from pathlib import Path
 from pyhaul import haul
 
 pool = urllib3.PoolManager()
-result = haul("https://httpbin.org/bytes/1024", pool, dest="test.bin")
-assert len(result.sha256) > 0
+haul("https://httpbin.org/bytes/1024", pool, dest="test.bin")
+assert Path("test.bin").stat().st_size == 1024
 ```
 
 For more thorough testing, verify resume behavior: start a download, interrupt
