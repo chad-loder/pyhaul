@@ -65,7 +65,7 @@ jobs:
   publish:
     name: Publish to PyPI
     needs: [build, attest]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # pypi-publish needs this image's Python 3.12
     environment:
       name: pypi
       url: https://pypi.org/p/pyhaul
