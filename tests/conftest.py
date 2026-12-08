@@ -80,6 +80,8 @@ class ServerState:
     truncate_200_body_at: int | None = None
     lie_206_total_length: int | None = None
     get_delay_seconds: float = 0.0
+    exact_if_range_enabled: bool = False
+    if_range_headers: list[str | None] = field(default_factory=list[str | None])
 
     before_each: BeforeEach | None = None
     request_counter: int = 0
@@ -166,6 +168,11 @@ class HttpTest:
 
     def delay_gets(self, seconds: float) -> HttpTest:
         self._state.get_delay_seconds = seconds
+        return self
+
+    def exact_if_range(self) -> HttpTest:
+        """Send 200 unless ``If-Range`` is absent or equals the ETag header byte for byte."""
+        self._state.exact_if_range_enabled = True
         return self
 
     def before_each(self, fn: BeforeEach) -> HttpTest:
@@ -271,6 +278,10 @@ def _make_handler(state: ServerState) -> type[_http_server.BaseHTTPRequestHandle
         def do_GET(self) -> None:
             range_hdr = self.headers.get("Range", "")
             snap = _begin("GET", range_hdr)
+            if_range = self.headers.get("If-Range")
+            state.if_range_headers.append(if_range)
+            if state.exact_if_range_enabled and if_range not in (None, snap.etag):
+                range_hdr = ""
             self._serve(snap, range_hdr)
 
         def _serve(self, snap: _Snapshot, range_hdr: str) -> None:

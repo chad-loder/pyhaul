@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import pytest
 
-import pyhaul.etag as etag_module
 from pyhaul import (
     EMPTY_ETAG,
     EntityTag,
@@ -78,7 +77,6 @@ def test_parse_etag_strips_whitespace_outside_quotes_only() -> None:
 
 def test_parse_etag_preserves_whitespace_inside_quotes() -> None:
     assert parse_etag('"  spaced  "') == ETag.from_canonical('"  spaced  "')
-    assert parse_etag('"\tx\t"') == ETag.from_canonical('"\tx\t"')
     assert parse_etag('"   "') == ETag.from_canonical('"   "')
 
 
@@ -146,26 +144,50 @@ def test_parse_double_star_is_strong_opaque_not_list_syntax() -> None:
     assert t.opaque_tag == "**"
 
 
-# ─── Quoted-pair escapes ────────────────────────────────────────────
+# ─── Backslashes ────────────────────────────────────────────────────
 
 
-def test_parse_etag_quoted_pairs_escape_quote_and_backslash() -> None:
-    t = parse_etag(r'"a\"b"')
-    assert t.opaque_tag == 'a"b'
-    t2 = parse_etag(r'"x\\y"')
-    assert t2.opaque_tag == r"x\y"
+def test_parse_etag_backslash_is_not_an_escape() -> None:
+    """RFC 9110 section 8.8.3: ``opaque-tag`` is not a ``quoted-string``."""
+    assert parse_etag(r'"x\y"').opaque_tag == r"x\y"
+    assert parse_etag(r'"x\\y"').opaque_tag == r"x\\y"
+    assert parse_etag(r'"x\y"') != parse_etag('"xy"')
+    assert parse_etag('"x\\"').opaque_tag == "x\\"
+    assert parse_etag(r'"a\"b"') is EMPTY_ETAG
 
 
 def test_parse_etag_quoted_backslash_at_end_invalid() -> None:
     assert parse_etag('"' + "x" + "\\") == EMPTY_ETAG
 
 
-def test_to_canonical_escapes_opaque_specials_round_trip() -> None:
-    inner = 'say "quote"\\tail'
-    t = EntityTag(opaque_tag=inner, is_weak=False, is_wildcard=False, raw_value="synthetic")
-    canon = t.to_canonical()
-    assert parse_etag(canon) == t
-    assert parse_etag(canon).opaque_tag == inner
+@pytest.mark.parametrize("opaque", ['a"b', "a\r\nX-Evil: 1", "a\n", "\x00", "\x7f"], ids=ascii)
+def test_entity_tag_post_init_rejects_unsafe_character(opaque: str) -> None:
+    with pytest.raises(ValueError, match="double quote or control character"):
+        EntityTag(opaque_tag=opaque, is_weak=False, is_wildcard=False, raw_value="")
+
+
+def test_only_etagc_ascii_can_be_sent_back() -> None:
+    sendable = {
+        c
+        for c in map(chr, range(0x3000))
+        for raw in (f'"a{c}b"', f'"ab"{c}x', f'x{c}"ab"', f"a{c}b")
+        if parse_etag(raw).usable_for_byte_range_precondition
+    }
+    assert sendable == {chr(0x21), *map(chr, range(0x23, 0x7F))}
+
+
+# ─── Size and unsafe characters ─────────────────────────────────────
+
+
+@pytest.mark.parametrize("char", ["\x00", "\t", "\r", "\n", "\x01", "\x1f", "\x7f", "\ud800"], ids=ascii)
+def test_parse_etag_rejects_unsafe_character_inside_quotes(char: str) -> None:
+    assert parse_etag(f'"a{char}b"') is EMPTY_ETAG
+
+
+def test_parse_etag_rejects_oversized_tag() -> None:
+    assert parse_etag('"' + "a" * 1022 + '"')
+    assert parse_etag('"' + "a" * 1023 + '"') is EMPTY_ETAG
+    assert parse_etag('"' + "☃" * 400 + '"') is EMPTY_ETAG, "limit is in bytes"
 
 
 # ─── from_canonical ─────────────────────────────────────────────────
@@ -201,12 +223,20 @@ def test_to_canonical_matches_http_field_value() -> None:
         'W/"x y"',
         '""',
         "*",
+        r'"a\b"',
+        r'"a\\b"',
+        '"\udce9"',
+        "unquoted",
+        "W/unquoted",
     ],
+    ids=ascii,
 )
 def test_round_trip_canonical_parse(raw: str) -> None:
     tag = parse_etag(raw)
     assert tag.to_canonical() == raw
-    assert ETag.from_canonical(tag.to_canonical()) == tag
+    restored = ETag.from_canonical(tag.to_canonical())
+    assert restored == tag
+    assert restored.usable_for_byte_range_precondition == tag.usable_for_byte_range_precondition
 
 
 def test_empty_tag_canonical_and_format_are_empty_string() -> None:
@@ -330,6 +360,10 @@ def test_usable_for_byte_range_precondition() -> None:
     assert parse_etag('W/"z"').usable_for_byte_range_precondition is False
     assert parse_etag('"ok"').usable_for_byte_range_precondition is True
     assert parse_etag('""').usable_for_byte_range_precondition is True
+    assert parse_etag(r'"a\b"').usable_for_byte_range_precondition is True
+    assert parse_etag("unquoted").usable_for_byte_range_precondition is False
+    assert parse_etag('"a b"').usable_for_byte_range_precondition is False
+    assert parse_etag('"cafè"').usable_for_byte_range_precondition is False
 
 
 def test_strong_equals_strong_empty_opaque() -> None:
@@ -371,17 +405,3 @@ def test_parse_etag_accepts_unicode_unquoted_opaque() -> None:
 )
 def test_parse_rejects_controls_and_separators_unquoted(bad_unquoted: str) -> None:
     assert parse_etag(bad_unquoted) == EMPTY_ETAG
-
-
-def test_private_helpers_edge_cases() -> None:
-    """Cover trivial branches in grammar helpers (normally unreachable via public API)."""
-    assert etag_module._opaque_ok_unquoted_token("") is False
-    assert etag_module._parse_leading_quoted_opaque_whole("not-a-quoted-string") is None
-    assert etag_module._parse_leading_quoted_opaque_whole('""') == ""
-
-
-def test_weak_tag_escapes_opaque_in_canonical_round_trip() -> None:
-    inner = 'w"k\\'
-    w = EntityTag(opaque_tag=inner, is_weak=True, is_wildcard=False, raw_value="")
-    assert parse_etag(w.to_canonical()).opaque_tag == inner
-    assert parse_etag(w.to_canonical()).is_weak

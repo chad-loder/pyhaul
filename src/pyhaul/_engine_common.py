@@ -172,6 +172,11 @@ def prepare_haul(
                     "pyhaul_wildcard_etag_skip_if_range": True,
                 },
             )
+        else:
+            logger.debug(
+                "checkpoint stores ETag %a, which can't be sent back exactly as received; sending Range without If-Range",
+                str(stored_etag),
+            )
 
     merged = merge_headers(dict(user_headers or {}), {**DEFAULT_HEADERS, **req_hdrs})
     th = TransportHeaders.from_mapping(merged)

@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import os
 from collections.abc import Generator, Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from unittest.mock import patch
 
@@ -249,7 +249,7 @@ class TestResume206:
                     start=0,
                     extent=10,
                     valid_length=5,
-                    etag=ETag.from_canonical("test"),
+                    etag=ETag.from_canonical('"test"'),
                     block_size=8 * 1024 * 1024,
                     hashes=[],
                     reported_length=10,
@@ -269,6 +269,43 @@ class TestResume206:
         assert isinstance(req_headers, TransportHeaders)
         assert req_headers["Range"] == "bytes=5-"
         assert req_headers["If-Range"] == '"test"'
+
+    @pytest.mark.parametrize(
+        "opaque",
+        [
+            "a\r\nX-Evil: 1",
+            "a\r\n\r\nGET /evil HTTP/1.1\r\nHost: example.com\r\n\r\n",
+            "a\n",
+            "a\x00b",
+            "嘍嘊X-Evil:1",  # low bytes are CR and LF
+        ],
+        ids=ascii,
+    )
+    @pytest.mark.parametrize("quoted", [True, False])
+    def test_tampered_checkpoint_cannot_inject_headers(self, tmp_path: Path, opaque: str, quoted: bool) -> None:
+        from pyhaul.engine import haul
+
+        dest = tmp_path / "out.bin"
+        part_path = dest.with_suffix(dest.suffix + ".part")
+        part_path.write_bytes(b"AAAAA")
+        etag = ETag(opaque_tag="", is_weak=False, is_wildcard=False, raw_value="" if quoted else opaque)
+        object.__setattr__(etag, "opaque_tag", opaque)  # bypass validation
+        raw = registry.dump(
+            Checkpoint(version=LATEST_VERSION, start=0, extent=10, valid_length=5, etag=etag, block_size=1024)
+        )
+        assert opaque.encode() in raw
+        write_atomic(ctrl_path_for(part_path), raw)
+
+        session = MockSession()
+        session.add_response(_make_206_response(b"BBBBB", start=5, total=10))
+        with suppress(PartialHaulError):
+            haul(_TEST_URL, session, dest=str(dest))
+
+        req_headers = session.requests[0]["headers"]
+        assert isinstance(req_headers, TransportHeaders)
+        assert req_headers["Range"] == "bytes=5-"
+        assert "If-Range" not in req_headers
+        assert not any("Evil" in value for _, value in req_headers.items())
 
     def test_mislabeled_206_full_body_restores_like_graceful_200(self, tmp_path: Path) -> None:
         """206 + Content-Range from byte 0 for entire resource on a resume."""

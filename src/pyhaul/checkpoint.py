@@ -103,7 +103,7 @@ class V1BinaryCodec:
         if cp.etag:
             canon = cp.etag.to_canonical()
             if canon:
-                extensions.extend(self._pack_tlv(Tag.ETAG, canon.encode("utf-8")))
+                extensions.extend(self._pack_tlv(Tag.ETAG, canon.encode("utf-8", "surrogateescape")))
 
         if cp.reported_length is not None:
             extensions.extend(self._pack_tlv(Tag.REPORTED_LENGTH, struct.pack("<Q", cp.reported_length)))
@@ -198,7 +198,7 @@ class V1BinaryCodec:
             value = data[ptr + 3 : ptr + 3 + v_len]
 
             if tag_val == Tag.ETAG:
-                etag = ETag.from_canonical(value.decode("utf-8"))
+                etag = ETag.from_canonical(value.decode("utf-8", "surrogateescape"))
             elif tag_val == Tag.REPORTED_LENGTH and v_len == _REPORTED_LEN_U64_SIZE:
                 reported_len = struct.unpack("<Q", value)[0]
             elif tag_val == Tag.TAIL_HASH:

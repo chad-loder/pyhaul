@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from pyhaul._types import CompleteHaul, HashBuilder, PartialHaulError
+from pyhaul._types import CompleteHaul, HashBuilder, HaulState, PartialHaulError
 from pyhaul.checkpoint import LATEST_VERSION, Checkpoint, registry
 from pyhaul.persist import write_atomic
 from tests.conftest import Request, ServerState, deterministic
@@ -287,6 +287,7 @@ def test_resume_after_etag_change_restarts_from_zero(http: HttpTest) -> None:
         pytest.param(6 * 1024, '"v1"', '"v1"', id="size-strong-etag"),
         pytest.param(2 * 1024, "", "", id="size-equals-cursor-416"),
         pytest.param(4 * 1024, '"v1"', '"v2"', id="strong-etag-changed"),
+        pytest.param(4 * 1024, "v1", "v2", id="unquoted-etag-changed"),
         pytest.param(4 * 1024, '"v1"', "", id="strong-etag-gone"),
         pytest.param(4 * 1024, 'W/"v1"', 'W/"v2"', id="weak-etag-changed"),
         pytest.param(4 * 1024, 'W/"v1"', '"v2"', id="weak-etag-became-strong"),
@@ -331,6 +332,47 @@ def test_resume_continues_when_weak_etag_becomes_strong(http: HttpTest) -> None:
     result = http.haul()
     assert isinstance(result, CompleteHaul)
     assert http.output == data
+
+
+# ---------------------------------------------------------------------------
+# Pathology 4c: Unusual and invalid ETags, server compares If-Range exactly
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("etag", "expected_if_range"),
+    [
+        # Valid (RFC 9110 section 8.8.3): etagc is %x21 / %x23-7E / %x80-FF.
+        pytest.param('"a\\b"', '"a\\b"', id="backslash"),
+        pytest.param('"a\\\\b"', '"a\\\\b"', id="two-backslashes"),
+        pytest.param('"!#,~"', '"!#,~"', id="punctuation"),
+        pytest.param('""', '""', id="empty"),
+        pytest.param('"\xe9"', None, id="latin-1-byte"),
+        pytest.param('"\xe2\x98\x83"', None, id="utf-8-bytes"),
+        # Invalid, so it can't be sent back (section 2.2).
+        pytest.param("abc", None, id="unquoted"),
+        pytest.param('"a b"', None, id="space"),
+    ],
+)
+def test_resume_with_unusual_etag(http: HttpTest, etag: str, expected_if_range: str | None) -> None:
+    """Resume must fetch only the missing bytes. ``If-Range`` carries a valid
+    ASCII tag exactly as received; HTTP clients disagree on how to decode and
+    encode other bytes, so those tags are only compared with the response."""
+    data = deterministic(3 * 1024 * 1024, seed=15)
+    http.serve(data).set_etag(etag).exact_if_range().truncate_206_body_after(2 * 1024 * 1024)
+
+    with pytest.raises(PartialHaulError):
+        http.haul()
+    saved = http.read_ctrl().valid_length
+    assert saved > 0
+
+    http._state.truncate_206_body_at = None
+    state = HaulState()
+    result = http.haul(state=state)
+    assert isinstance(result, CompleteHaul)
+    assert http.output == data
+    assert state.bytes_read == len(data) - saved
+    assert http._state.if_range_headers == [None, expected_if_range]
 
 
 # ---------------------------------------------------------------------------
