@@ -50,16 +50,19 @@ The entire API surface fits in one function: [`haul()`][pyhaul.engine.haul] (or 
 async code). Pass a URL, your HTTP client, and a destination path:
 
 ```python
+from pathlib import Path
 import httpx
 from pyhaul import haul
 
+dest = Path("big.zip")
 with httpx.Client() as client:
-    result = haul("https://example.com/big.zip", client, dest="big.zip")
-    print(f"done: sha256={result.sha256[:16]}…")
+    result = haul("https://example.com/big.zip", client, dest=dest)
+    print(f"done: {dest.stat().st_size:,} bytes")
 ```
 
-`haul()` returns a [`CompleteHaul`][pyhaul._types.CompleteHaul] on success, which carries the SHA-256 tree
-hash, ETag, and content type.
+`haul()` returns a [`CompleteHaul`][pyhaul._types.CompleteHaul] on success and raises an exception
+otherwise. `CompleteHaul` carries the ETag, the content type and a `tree_hash`, which is not the
+file's ordinary SHA-256.
 
 ## What happens on interruption
 
@@ -122,8 +125,8 @@ download — useful for progress reporting or deciding whether to retry.
 
 ## Track progress
 
-Pass `on_progress` to get called once when the download starts, before any
-bytes are written, and then after each chunk lands on disk:
+Pass `on_progress` to get called once as soon as the response headers arrive,
+before any of the file is downloaded, and then after each chunk lands on disk:
 
 ```python
 def show_progress(state: HaulState) -> None:
@@ -135,9 +138,11 @@ def show_progress(state: HaulState) -> None:
 result = haul(url, client, dest="big.zip", state=state, on_progress=show_progress)
 ```
 
-The first call already has the total size, if the server sent one, and the
-position the download resumes from. Your progress bar needs no extra request.
-`state.bytes_read` can be 0 in that call, so don't divide by it.
+The first call lets your UI respond right away, instead of looking stuck while
+the first chunk downloads on a slow connection. It already has the total size,
+if the server sent one, and the position the download resumes from, so your
+progress bar needs no extra request. `state.bytes_read` can be 0 in that call,
+so don't divide by it.
 
 !!! note "Progress can move backward between retries"
     If the remote file changed, or the server ignores `Range`, pyhaul starts

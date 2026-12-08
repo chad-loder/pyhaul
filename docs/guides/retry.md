@@ -153,201 +153,62 @@ The most straightforward approach — no dependencies:
 ## tenacity
 
 [tenacity](https://tenacity.readthedocs.io/) is the standard Python retry
-library. A custom predicate lets you retry on partial downloads *and*
-transient HTTP status errors in one decorator:
+library. This retries network errors and busy servers, waits at least as long as
+the server asks, and gives up if that's over an hour. It works with every client:
 
-=== "httpx"
-
-    ```python
-    from tenacity import (
-        retry,
-        retry_if_exception,
-        stop_after_attempt,
-        wait_exponential_jitter,
-    )
-    import httpx
-    from pyhaul import haul, PartialHaulError, UnexpectedStatusError
+```python
+from tenacity import (
+    retry,
+    retry_if_exception,
+    stop_after_attempt,
+    wait_exponential_jitter,
+)
+from pyhaul import haul, PartialHaulError, UnexpectedStatusError
 
 
-    def _retryable(exc: BaseException) -> bool:
-        if isinstance(exc, (PartialHaulError, httpx.TransportError)):
-            return True
-        return isinstance(exc, UnexpectedStatusError) and exc.is_transient
+backoff = wait_exponential_jitter(initial=2, max=60)
 
 
-    @retry(
-        retry=retry_if_exception(_retryable),
-        wait=wait_exponential_jitter(initial=2, max=60),
-        stop=stop_after_attempt(10),
-    )
-    def download(client, url, dest):
-        return haul(url, client, dest=dest)
-    ```
-
-=== "aiohttp"
-
-    ```python
-    from tenacity import (
-        retry,
-        retry_if_exception,
-        stop_after_attempt,
-        wait_exponential_jitter,
-    )
-    import aiohttp
-    from pyhaul import haul_async, PartialHaulError, UnexpectedStatusError
+def retryable(exc):
+    if isinstance(exc, UnexpectedStatusError):
+        return exc.is_transient and (exc.retry_after_seconds or 0) <= 3600
+    return isinstance(exc, PartialHaulError)
 
 
-    def _retryable(exc: BaseException) -> bool:
-        if isinstance(exc, (PartialHaulError, aiohttp.ClientError)):
-            return True
-        return isinstance(exc, UnexpectedStatusError) and exc.is_transient
+def wait(retry_state):
+    exc = retry_state.outcome.exception()
+    retry_after = exc.retry_after_seconds if isinstance(exc, UnexpectedStatusError) else None
+    return max(retry_after or 0, backoff(retry_state))
 
 
-    @retry(
-        retry=retry_if_exception(_retryable),
-        wait=wait_exponential_jitter(initial=2, max=60),
-        stop=stop_after_attempt(10),
-    )
-    async def download(session, url, dest):
-        return await haul_async(url, session, dest=dest)
-    ```
+@retry(retry=retry_if_exception(retryable), wait=wait, stop=stop_after_attempt(10))
+def download(client, url, dest):
+    return haul(url, client, dest=dest)
+```
 
-=== "requests"
+For `haul_async`, put the same decorator on an `async def`:
 
-    ```python
-    from tenacity import (
-        retry,
-        retry_if_exception,
-        stop_after_attempt,
-        wait_exponential_jitter,
-    )
-    import requests
-    from pyhaul import haul, PartialHaulError, UnexpectedStatusError
-
-
-    def _retryable(exc: BaseException) -> bool:
-        if isinstance(exc, (PartialHaulError, requests.ConnectionError, requests.Timeout)):
-            return True
-        return isinstance(exc, UnexpectedStatusError) and exc.is_transient
-
-
-    @retry(
-        retry=retry_if_exception(_retryable),
-        wait=wait_exponential_jitter(initial=2, max=60),
-        stop=stop_after_attempt(10),
-    )
-    def download(session, url, dest):
-        return haul(url, session, dest=dest)
-    ```
-
-=== "niquests"
-
-    ```python
-    from tenacity import (
-        retry,
-        retry_if_exception,
-        stop_after_attempt,
-        wait_exponential_jitter,
-    )
-    import niquests
-    from pyhaul import haul, PartialHaulError, UnexpectedStatusError
-
-
-    def _retryable(exc: BaseException) -> bool:
-        if isinstance(exc, (PartialHaulError, niquests.ConnectionError, niquests.Timeout)):
-            return True
-        return isinstance(exc, UnexpectedStatusError) and exc.is_transient
-
-
-    @retry(
-        retry=retry_if_exception(_retryable),
-        wait=wait_exponential_jitter(initial=2, max=60),
-        stop=stop_after_attempt(10),
-    )
-    def download(session, url, dest):
-        return haul(url, session, dest=dest)
-    ```
-
-=== "urllib3"
-
-    ```python
-    from tenacity import (
-        retry,
-        retry_if_exception,
-        stop_after_attempt,
-        wait_exponential_jitter,
-    )
-    import urllib3
-    from pyhaul import haul, PartialHaulError, UnexpectedStatusError
-
-
-    def _retryable(exc: BaseException) -> bool:
-        if isinstance(exc, (PartialHaulError, urllib3.exceptions.HTTPError)):
-            return True
-        return isinstance(exc, UnexpectedStatusError) and exc.is_transient
-
-
-    @retry(
-        retry=retry_if_exception(_retryable),
-        wait=wait_exponential_jitter(initial=2, max=60),
-        stop=stop_after_attempt(10),
-    )
-    def download(pool, url, dest):
-        return haul(url, pool, dest=dest)
-    ```
-
-=== "wreq"
-
-    ```python
-    from tenacity import (
-        retry,
-        retry_if_exception,
-        stop_after_attempt,
-        wait_exponential_jitter,
-    )
-    import wreq
-    from pyhaul import haul_async, PartialHaulError, UnexpectedStatusError
-
-
-    def _retryable(exc: BaseException) -> bool:
-        if isinstance(exc, (PartialHaulError, wreq.ConnectionError, wreq.ConnectionResetError, wreq.TimeoutError)):
-            return True
-        return isinstance(exc, UnexpectedStatusError) and exc.is_transient
-
-
-    @retry(
-        retry=retry_if_exception(_retryable),
-        wait=wait_exponential_jitter(initial=2, max=60),
-        stop=stop_after_attempt(10),
-    )
-    async def download(client, url, dest):
-        return await haul_async(url, client, dest=dest)
-    ```
-
-tenacity's async support works transparently with `haul_async`.
+```python
+@retry(retry=retry_if_exception(retryable), wait=wait, stop=stop_after_attempt(10))
+async def download(client, url, dest):
+    return await haul_async(url, client, dest=dest)
+```
 
 ## What to retry and what not to retry
 
+For the short version, see [When a download fails](../reference/exceptions.md#when-a-download-fails).
+
 | Exception | Retry? | Why |
 | --- | --- | --- |
-| [`PartialHaulError`][pyhaul._types.PartialHaulError] | Yes | Stream ended early; progress saved to checkpoint |
-| Transport errors (timeout, connection reset) | Yes | Transient network issue — see table below |
+| [`PartialHaulError`][pyhaul._types.PartialHaulError] | Yes | Retryable network error, like a dropped connection or a timeout; progress is saved |
+| Your HTTP library's exception | No | A retry won't fix it, for example a bad certificate |
 | [`UnexpectedStatusError`][pyhaul._types.UnexpectedStatusError] | Caller decides | `exc.is_transient` is True for common temporary statuses (408, 425, 429, many 5xx, CDN codes); `exc.is_server_error` is True for any HTTP 5xx |
 | [`ServerMisconfiguredError`][pyhaul._types.ServerMisconfiguredError] | No | Server violates HTTP in a way that prevents safe resume |
 | [`DestinationError`][pyhaul._types.DestinationError] | No | Path problem — retrying won't fix it |
 | [`ControlFileError`][pyhaul._types.ControlFileError] | Auto-recovers | Corrupt checkpoint is discarded; next attempt starts fresh |
 
-Transport errors from your HTTP library **pass through unwrapped** — pyhaul
-never wraps them. The retryable base class varies by library:
-
-| Library | Retryable base exception |
-| --- | --- |
-| httpx | `httpx.TransportError` |
-| aiohttp | `aiohttp.ClientError` |
-| requests | `requests.ConnectionError`, `requests.Timeout` |
-| niquests | `niquests.ConnectionError`, `niquests.Timeout` |
-| urllib3 | `urllib3.exceptions.HTTPError` |
-| wreq | `wreq.ConnectionError`, `wreq.ConnectionResetError`, `wreq.TimeoutError` |
+You don't need to catch `requests.ConnectionError`, `httpx.TransportError` and
+the like in a retry loop. `PartialHaulError` already covers network errors.
 
 ## Transient HTTP status errors
 
@@ -375,10 +236,12 @@ These examples treat anything over an hour (3600 seconds) as a permanent error. 
             except PartialHaulError:
                 time.sleep(min(2**attempt, 30))
             except UnexpectedStatusError as exc:
-                wait = exc.retry_after_seconds if exc.retry_after_seconds is not None else min(2**attempt, 60)
+                wait = max(exc.retry_after_seconds or 0, min(2**attempt, 60))
                 if not exc.is_transient or wait > 3600:
                     raise  # 404, 403, etc., or the server asks for over an hour
                 time.sleep(wait)
+        else:
+            raise RuntimeError("download failed after 10 attempts")
     ```
 
 === "aiohttp"
@@ -398,10 +261,12 @@ These examples treat anything over an hour (3600 seconds) as a permanent error. 
                 except PartialHaulError:
                     await asyncio.sleep(min(2**attempt, 30))
                 except UnexpectedStatusError as exc:
-                    wait = exc.retry_after_seconds if exc.retry_after_seconds is not None else min(2**attempt, 60)
+                    wait = max(exc.retry_after_seconds or 0, min(2**attempt, 60))
                     if not exc.is_transient or wait > 3600:
                         raise  # 404, 403, etc., or the server asks for over an hour
                     await asyncio.sleep(wait)
+            else:
+                raise RuntimeError("download failed after 10 attempts")
 
 
     asyncio.run(main())
@@ -422,10 +287,12 @@ These examples treat anything over an hour (3600 seconds) as a permanent error. 
             except PartialHaulError:
                 time.sleep(min(2**attempt, 30))
             except UnexpectedStatusError as exc:
-                wait = exc.retry_after_seconds if exc.retry_after_seconds is not None else min(2**attempt, 60)
+                wait = max(exc.retry_after_seconds or 0, min(2**attempt, 60))
                 if not exc.is_transient or wait > 3600:
                     raise  # 404, 403, etc., or the server asks for over an hour
                 time.sleep(wait)
+        else:
+            raise RuntimeError("download failed after 10 attempts")
     ```
 
 === "niquests"
@@ -443,10 +310,12 @@ These examples treat anything over an hour (3600 seconds) as a permanent error. 
             except PartialHaulError:
                 time.sleep(min(2**attempt, 30))
             except UnexpectedStatusError as exc:
-                wait = exc.retry_after_seconds if exc.retry_after_seconds is not None else min(2**attempt, 60)
+                wait = max(exc.retry_after_seconds or 0, min(2**attempt, 60))
                 if not exc.is_transient or wait > 3600:
                     raise  # 404, 403, etc., or the server asks for over an hour
                 time.sleep(wait)
+        else:
+            raise RuntimeError("download failed after 10 attempts")
     ```
 
 === "urllib3"
@@ -464,10 +333,12 @@ These examples treat anything over an hour (3600 seconds) as a permanent error. 
         except PartialHaulError:
             time.sleep(min(2**attempt, 30))
         except UnexpectedStatusError as exc:
-            wait = exc.retry_after_seconds if exc.retry_after_seconds is not None else min(2**attempt, 60)
+            wait = max(exc.retry_after_seconds or 0, min(2**attempt, 60))
             if not exc.is_transient or wait > 3600:
                 raise  # 404, 403, etc., or the server asks for over an hour
             time.sleep(wait)
+    else:
+        raise RuntimeError("download failed after 10 attempts")
     pool.clear()
     ```
 
@@ -488,10 +359,12 @@ These examples treat anything over an hour (3600 seconds) as a permanent error. 
                 except PartialHaulError:
                     await asyncio.sleep(min(2**attempt, 30))
                 except UnexpectedStatusError as exc:
-                    wait = exc.retry_after_seconds if exc.retry_after_seconds is not None else min(2**attempt, 60)
+                    wait = max(exc.retry_after_seconds or 0, min(2**attempt, 60))
                     if not exc.is_transient or wait > 3600:
                         raise  # 404, 403, etc., or the server asks for over an hour
                     await asyncio.sleep(wait)
+            else:
+                raise RuntimeError("download failed after 10 attempts")
 
 
     asyncio.run(main())

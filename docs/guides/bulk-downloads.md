@@ -31,7 +31,6 @@ is not created.
 ```python
 result = haul(url, client, dest="data.bin")
 # At this point — and only at this point — data.bin exists and is complete.
-# result.sha256 provides the integrity hash.
 ```
 
 !!! warning
@@ -47,11 +46,12 @@ use a thread pool. Each thread gets its own session or shares a thread-safe
 session:
 
 ```python
+import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 import httpx
-from pyhaul import haul, PartialHaulError
+from pyhaul import haul, PartialHaulError, UnexpectedStatusError
 
 FILES = [
     ("https://data.example.edu/census/2024-vol01.csv.gz", Path("data/2024-vol01.csv.gz")),
@@ -69,6 +69,12 @@ def download_with_retry(client: httpx.Client, url: str, dest: Path) -> Path:
         except PartialHaulError:
             if attempt == MAX_RETRIES:
                 raise
+            time.sleep(min(2**attempt, 30))
+        except UnexpectedStatusError as exc:
+            wait = max(exc.retry_after_seconds or 0, min(2**attempt, 60))
+            if attempt == MAX_RETRIES or not exc.is_transient or wait > 3600:
+                raise  # 404, 403, etc., or the server asks for over an hour
+            time.sleep(wait)
     return dest  # unreachable, but satisfies type checkers
 
 
@@ -105,7 +111,7 @@ import asyncio
 from pathlib import Path
 
 import httpx
-from pyhaul import haul_async, PartialHaulError
+from pyhaul import haul_async, PartialHaulError, UnexpectedStatusError
 
 FILES = [
     ("https://data.example.edu/census/2024-vol01.csv.gz", Path("data/2024-vol01.csv.gz")),
@@ -123,6 +129,11 @@ async def download_one(client: httpx.AsyncClient, url: str, dest: Path) -> Path:
             if attempt == 10:
                 raise
             await asyncio.sleep(min(2**attempt, 30))
+        except UnexpectedStatusError as exc:
+            wait = max(exc.retry_after_seconds or 0, min(2**attempt, 60))
+            if attempt == 10 or not exc.is_transient or wait > 3600:
+                raise  # 404, 403, etc., or the server asks for over an hour
+            await asyncio.sleep(wait)
     return dest
 
 
@@ -140,23 +151,16 @@ asyncio.run(main())
 
 ### Limiting concurrency
 
-If you're downloading hundreds of files, limit concurrency with a semaphore:
+If you're downloading hundreds of files, wrap `download_one` from above in a
+semaphore, and start `download_limited` tasks instead:
 
 ```python
 sem = asyncio.Semaphore(8)
 
 
-async def download_one(client, url, dest):
+async def download_limited(client, url, dest):
     async with sem:
-        for attempt in range(1, 11):
-            try:
-                await haul_async(url, client, dest=dest)
-                return dest
-            except PartialHaulError:
-                if attempt == 10:
-                    raise
-                await asyncio.sleep(min(2**attempt, 30))
-    return dest
+        return await download_one(client, url, dest)
 ```
 
 ## What happens on interruption

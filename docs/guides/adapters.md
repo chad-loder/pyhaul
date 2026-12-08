@@ -398,24 +398,24 @@ client = httpx.Client(
 
 ## Error handling
 
-Transport errors from your HTTP library **pass through unwrapped**. pyhaul
-does not wrap `httpx.ReadTimeout` in a pyhaul exception — you catch the types
-you already know:
+Retryable network errors raise `PartialHaulError`, whichever library you use.
+Errors a retry won't fix, like a bad certificate, surface as the exception your
+library already raises:
 
 ```python
 import httpx
-from pyhaul import haul, PartialHaulError
+from pyhaul import haul, PartialHaulError, UnexpectedStatusError
 
 try:
     result = haul(url, client, dest="file.bin")
 except PartialHaulError:
-    # stream ended early — progress saved, safe to retry
+    # dropped connection or timeout — progress saved, safe to retry
     ...
-except httpx.ReadTimeout:
-    # your library's native timeout — handle as you normally would
+except UnexpectedStatusError as exc:
+    # HTTP error — if exc.is_transient, wait at least exc.retry_after_seconds and retry
     ...
 except httpx.ConnectError:
-    # connection failed — no progress to save
+    # bad certificate — retrying won't help
     ...
 ```
 

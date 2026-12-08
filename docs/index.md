@@ -15,6 +15,7 @@ Install [`pyhaul`](https://pypi.org/project/pyhaul/) from PyPI — pick the extr
     ```
 
     ```python
+    import time
     import httpx
     from pathlib import Path
     from pyhaul import haul, PartialHaulError
@@ -26,7 +27,9 @@ Install [`pyhaul`](https://pypi.org/project/pyhaul/) from PyPI — pick the extr
                 result = haul("https://example.com/big.zip", client, dest=dest)
                 break
             except PartialHaulError:
-                pass  # only retryable error; others propagate
+                time.sleep(1)  # network error: wait, then resume
+        else:
+            raise SystemExit("download failed")
 
     print(f"done: {dest.stat().st_size:,} bytes")
     ```
@@ -52,7 +55,9 @@ Install [`pyhaul`](https://pypi.org/project/pyhaul/) from PyPI — pick the extr
                     result = await haul_async("https://example.com/big.zip", session, dest=dest)
                     break
                 except PartialHaulError:
-                    pass
+                    await asyncio.sleep(1)  # network error: wait, then resume
+            else:
+                raise SystemExit("download failed")
         print(f"done: {dest.stat().st_size:,} bytes")
 
 
@@ -66,6 +71,7 @@ Install [`pyhaul`](https://pypi.org/project/pyhaul/) from PyPI — pick the extr
     ```
 
     ```python
+    import time
     import requests
     from pathlib import Path
     from pyhaul import haul, PartialHaulError
@@ -77,7 +83,9 @@ Install [`pyhaul`](https://pypi.org/project/pyhaul/) from PyPI — pick the extr
                 result = haul("https://example.com/big.zip", session, dest=dest)
                 break
             except PartialHaulError:
-                pass
+                time.sleep(1)  # network error: wait, then resume
+        else:
+            raise SystemExit("download failed")
 
     print(f"done: {dest.stat().st_size:,} bytes")
     ```
@@ -89,6 +97,7 @@ Install [`pyhaul`](https://pypi.org/project/pyhaul/) from PyPI — pick the extr
     ```
 
     ```python
+    import time
     import niquests
     from pathlib import Path
     from pyhaul import haul, PartialHaulError
@@ -100,7 +109,9 @@ Install [`pyhaul`](https://pypi.org/project/pyhaul/) from PyPI — pick the extr
                 result = haul("https://example.com/big.zip", session, dest=dest)
                 break
             except PartialHaulError:
-                pass
+                time.sleep(1)  # network error: wait, then resume
+        else:
+            raise SystemExit("download failed")
 
     print(f"done: {dest.stat().st_size:,} bytes")
     ```
@@ -112,6 +123,7 @@ Install [`pyhaul`](https://pypi.org/project/pyhaul/) from PyPI — pick the extr
     ```
 
     ```python
+    import time
     import urllib3
     from pathlib import Path
     from pyhaul import haul, PartialHaulError
@@ -123,7 +135,9 @@ Install [`pyhaul`](https://pypi.org/project/pyhaul/) from PyPI — pick the extr
             result = haul("https://example.com/big.zip", pool, dest=dest)
             break
         except PartialHaulError:
-            pass
+            time.sleep(1)  # network error: wait, then resume
+    else:
+        raise SystemExit("download failed")
 
     print(f"done: {dest.stat().st_size:,} bytes")
     pool.clear()
@@ -150,7 +164,9 @@ Install [`pyhaul`](https://pypi.org/project/pyhaul/) from PyPI — pick the extr
                     result = await haul_async("https://example.com/big.zip", client, dest=dest)
                     break
                 except PartialHaulError:
-                    pass
+                    await asyncio.sleep(1)  # network error: wait, then resume
+            else:
+                raise SystemExit("download failed")
         print(f"done: {dest.stat().st_size:,} bytes")
 
 
@@ -167,8 +183,11 @@ Install [`pyhaul`](https://pypi.org/project/pyhaul/) from PyPI — pick the extr
   validation detects changes between attempts.
 - **Your HTTP client is borrowed, not owned.** pyhaul never creates, configures,
   or closes sessions.
-- **Transport errors pass through unwrapped.** `httpx.ReadTimeout` stays
-  `httpx.ReadTimeout`.
+- **[Errors tell you what to do next.](reference/exceptions.md#when-a-download-fails)**
+  `PartialHaulError` means the network failed: call `haul()` again.
+  `UnexpectedStatusError` means the server said no, and includes any
+  `Retry-After` time, already parsed. Other errors from your HTTP library reach
+  you unchanged.
 
 ## Where to go next
 

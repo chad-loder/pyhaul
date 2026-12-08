@@ -7,7 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Released versions are published to PyPI at <https://pypi.org/project/pyhaul/#history>.
 
-## Unreleased
+<!-- version list -->
+
+## v1.1.0 (2026-12-08) — [Release](https://github.com/chad-loder/pyhaul/releases/tag/v1.1.0) · [PyPI](https://pypi.org/project/pyhaul/1.1.0)
 
 Mostly reliability fixes for edge cases: badly behaved servers, and downloads that are interrupted
 at an awkward moment.
@@ -38,6 +40,9 @@ at an awkward moment.
   ([#127](https://github.com/chad-loder/pyhaul/pull/127))
 - Declare support for free-threaded Python 3.14 and 3.15, now tested in CI
   ([#152](https://github.com/chad-loder/pyhaul/issues/152))
+- Add `CompleteHaul.tree_hash`, a clearer name for `sha256`, which isn't the file's SHA-256. The old
+  name still works, and the CLI no longer prints the hash
+  ([#158](https://github.com/chad-loder/pyhaul/issues/158))
 
 ### Bug Fixes
 
@@ -96,6 +101,8 @@ at an awkward moment.
   ([#128](https://github.com/chad-loder/pyhaul/pull/128))
 - Explain that progress can move backward between retries
   ([#127](https://github.com/chad-loder/pyhaul/pull/127))
+- Explain which errors raise `PartialHaulError`, and stop the retry examples from repeating bad
+  certificates
 - Limit how long the retry examples wait when a server sends a very long `Retry-After`
   ([#136](https://github.com/chad-loder/pyhaul/pull/136))
 
@@ -111,8 +118,6 @@ at an awkward moment.
   [#112](https://github.com/chad-loder/pyhaul/pull/112),
   [#113](https://github.com/chad-loder/pyhaul/pull/113),
   [#141](https://github.com/chad-loder/pyhaul/pull/141))
-
-<!-- version list -->
 
 ## v1.0.0 (2026-10-15) — [Release](https://github.com/chad-loder/pyhaul/releases/tag/v1.0.0) · [PyPI](https://pypi.org/project/pyhaul/1.0.0)
 
