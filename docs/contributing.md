@@ -17,7 +17,7 @@ just check       # lint + test
 
 | Command | What it does |
 | --- | --- |
-| `just lint` | Ruff, mypy, pyright, ty, rumdl, shellcheck, codespell, semgrep |
+| `just lint` | Ruff, mypy, pyright, ty, rumdl, shellcheck, codespell |
 | `just test` | Run pytest |
 | `just check` | Lint + test |
 | `just lint-fix` | Auto-fix linting issues |
