@@ -38,6 +38,7 @@ from pyhaul._engine_common import (
     handle_response,
     open_part_file,
     prepare_haul,
+    reject_excess,
     save_checkpoint,
 )
 from pyhaul._session_dispatch import coerce_async_session
@@ -188,6 +189,7 @@ async def haul_async(  # noqa: C901, PLR0912, PLR0915 — stream loop + transpor
             fd_finalized_by_executor = False
             try:
                 async for chunk in resp.aiter_raw_bytes(chunk_size=chunk_size):
+                    reject_excess(chunk, plan, prep, state)
                     os.write(fd, chunk)
                     n = memoryview(chunk).nbytes
                     plan.cursor += n

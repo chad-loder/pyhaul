@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from pyhaul._types import CompleteHaul, HashBuilder, HaulState, PartialHaulError
+from pyhaul._types import CompleteHaul, HashBuilder, HaulState, PartialHaulError, ServerMisconfiguredError
 from pyhaul.checkpoint import LATEST_VERSION, Checkpoint, registry
 from pyhaul.persist import write_atomic
 from tests.conftest import Request, ServerState, deterministic
@@ -422,6 +422,31 @@ def test_fresh_download_206(http: HttpTest) -> None:
 # ---------------------------------------------------------------------------
 # Pathology 7: 206 with lie about total length
 # ---------------------------------------------------------------------------
+
+
+def test_body_longer_than_total_length_is_rejected(http: HttpTest) -> None:
+    """The server sends more bytes than ``/TOTAL`` announced. The file must not
+    be delivered, and the next haul must start over."""
+    data = deterministic(3 * 1024 * 1024, seed=41)
+    http.serve(data).lie_about_total_length_on_206(2 * 1024 * 1024)
+
+    with pytest.raises(ServerMisconfiguredError, match="more than"):
+        http.haul(flush_every=64 * 1024)
+    assert not http.dest.exists()
+    assert http.read_ctrl().valid_length == 0
+
+    http._state.lie_206_total_length = None
+    http.haul()
+    assert http.output == data
+
+
+def test_probe_does_not_download_body_when_range_is_ignored(http: HttpTest) -> None:
+    """The server answers ``Range: bytes=0-0`` with the whole file."""
+    data = deterministic(64 * 1024 * 1024, seed=42)
+    http.serve(data).force_200()
+
+    assert http.probe().total_length == len(data)
+    assert http._state.full_bodies_sent == 0
 
 
 def test_206_total_length_lie_detected_on_resume(http: HttpTest) -> None:

@@ -1,10 +1,10 @@
-"""Unit tests for :func:`pyhaul._engine_common._parse_content_length`."""
+"""Unit tests for :func:`pyhaul.content_range.parse_content_length`."""
 
 from __future__ import annotations
 
 import pytest
 
-from pyhaul._engine_common import _parse_content_length
+from pyhaul.content_range import parse_content_length
 
 
 @pytest.mark.parametrize(
@@ -21,7 +21,7 @@ from pyhaul._engine_common import _parse_content_length
     ],
 )
 def test_parse_content_length_ok(raw: str | None, expected: int | None) -> None:
-    assert _parse_content_length(raw) == expected
+    assert parse_content_length(raw) == expected
 
 
 @pytest.mark.parametrize(
@@ -36,7 +36,11 @@ def test_parse_content_length_ok(raw: str | None, expected: int | None) -> None:
         "1, 2",
         "10, 11",
         "10,,11",
+        "\xb2",
+        "9" * 19,
+        "9" * 5000,
     ],
+    ids=lambda raw: ascii(raw)[:24],
 )
 def test_parse_content_length_invalid(raw: str) -> None:
-    assert _parse_content_length(raw) is None
+    assert parse_content_length(raw) is None

@@ -37,7 +37,7 @@ from pyhaul._types import (
 )
 from pyhaul.alloc import allocate_file
 from pyhaul.checkpoint import LATEST_VERSION, Checkpoint, registry
-from pyhaul.content_range import parse_content_range
+from pyhaul.content_range import parse_content_length, parse_content_range
 from pyhaul.fs import path_fits
 from pyhaul.headers import DEFAULT_HEADERS, merge_headers
 from pyhaul.persist import (
@@ -426,25 +426,6 @@ def _plan_206(
     )
 
 
-def _parse_content_length(raw: str | None) -> int | None:
-    """Parse ``Content-Length`` for full-response (200) planning.
-
-    Values are normally stripped by :class:`~pyhaul.transport.types.TransportHeaders`;
-    this function strips again for defense in depth.
-
-    Some misbehaving proxies emit comma-separated duplicate lengths (see RFC 7230).
-    """
-    if raw is None:
-        return None
-    s = raw.strip()
-    tokens = [t.strip() for t in s.split(",") if t.strip()]
-    if not tokens or any(not t.isdigit() for t in tokens):
-        return None
-    if len(set(tokens)) > 1:
-        return None
-    return int(tokens[0])
-
-
 def _plan_200(
     headers: TransportHeaders,
     prep: PrepareHaul,
@@ -453,7 +434,7 @@ def _plan_200(
     resp_etag: ETag,
     content_type: str,
 ) -> StreamPlan:
-    resp_cl = _parse_content_length(headers.get("Content-Length"))
+    resp_cl = parse_content_length(headers.get("Content-Length"))
 
     if resp_cl == 0 and prep.cursor > 0:
         logger.info(
@@ -517,6 +498,21 @@ def open_part_file(plan: StreamPlan, part_path: Path) -> int:
     return fd
 
 
+def reject_excess(chunk: Buffer, plan: StreamPlan, prep: PrepareHaul, state: HaulState) -> None:
+    """Raise if *chunk* would take the file past the length the server announced.
+
+    Resets the checkpoint first: the length or the bytes are wrong, and
+    nothing tells which.
+    """
+    if plan.extent is None or plan.cursor + memoryview(chunk).nbytes <= plan.extent:
+        return
+    _reset_checkpoint(prep.ctrl_path, prep.start, prep.block_size)
+    plan.bytes_since_flush = 0  # keeps the error path from saving a new checkpoint
+    state.valid_length = 0
+    state.hashes = []
+    raise ServerMisconfiguredError(f"server sent more than the {plan.extent} bytes it announced")
+
+
 def write_chunk(
     fd: int,
     chunk: Buffer,
@@ -527,6 +523,7 @@ def write_chunk(
     flush_every: int,
 ) -> None:
     """Write *chunk* to *fd*, advance counters, and flush ctrl if threshold hit."""
+    reject_excess(chunk, plan, prep, state)
     os.write(fd, chunk)
     n = memoryview(chunk).nbytes
     plan.cursor += n

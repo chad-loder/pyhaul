@@ -21,11 +21,13 @@ from typing import Any, Literal
 
 import pytest
 
-from pyhaul._types import CompleteHaul, Url
+from pyhaul._types import CompleteHaul, ProbeResult, Url
 from pyhaul.async_engine import haul_async
+from pyhaul.async_probe import probe_async
 from pyhaul.checkpoint import Checkpoint, registry
 from pyhaul.engine import haul as engine_haul
 from pyhaul.persist import ctrl_path_for
+from pyhaul.probe import probe as engine_probe
 from pyhaul.transport.protocols import TransportSession
 from tests.live_backends import LIVE_ASYNC_BACKENDS, LIVE_BACKENDS, close_native, make_native, make_transport
 from tests.redirect_support import async_native_session, make_async_inner_transport
@@ -82,6 +84,7 @@ class ServerState:
     get_delay_seconds: float = 0.0
     exact_if_range_enabled: bool = False
     if_range_headers: list[str | None] = field(default_factory=list[str | None])
+    full_bodies_sent: int = 0
 
     before_each: BeforeEach | None = None
     request_counter: int = 0
@@ -192,6 +195,17 @@ class HttpTest:
         async with async_native_session(backend) as native:
             transport = make_async_inner_transport(backend, native)
             return await haul_async(self.url, transport, dest=str(self.dest), **kwargs)
+
+    def probe(self) -> ProbeResult:
+        """``probe`` (or ``probe_async``) pre-filled with url and backend."""
+        if self.backend.endswith(_ASYNC_SUFFIX):
+            return asyncio.run(self._probe_async())
+        return engine_probe(self.url, self.transport)
+
+    async def _probe_async(self) -> ProbeResult:
+        backend = self.backend.removesuffix(_ASYNC_SUFFIX)
+        async with async_native_session(backend) as native:
+            return await probe_async(self.url, make_async_inner_transport(backend, native))
 
     # ---- Output inspection --------------------------------------------------
 
@@ -336,7 +350,12 @@ def _make_handler(state: ServerState) -> type[_http_server.BaseHTTPRequestHandle
                 self.connection.close()
                 self.close_connection = True
             else:
-                self.wfile.write(snap.content)
+                try:
+                    self.wfile.write(snap.content)
+                except ConnectionError:
+                    self.close_connection = True
+                else:
+                    state.full_bodies_sent += 1
 
         def _send_416(self, snap: _Snapshot) -> None:
             self.send_response(416)
