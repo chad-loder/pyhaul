@@ -1391,6 +1391,9 @@ of the data on disk, implementers MUST follow this sequence:</p>
 </ul>
 </li>
 </ol>
+<p>Before starting over from byte 0, implementers MUST delete the Control File and
+<code>fsync</code> its directory, and only then open, resize or write <code>.part</code>. Otherwise a
+crash could leave a Control File that vouches for overwritten bytes.</p>
 <h3 id="42-reading-strategy">4.2. Reading Strategy<a class="headerlink" href="#42-reading-strategy" title="Permanent link">&para;</a></h3>
 <p>A robust implementer SHOULD parse the file using this strategy:</p>
 <ol>
@@ -1423,16 +1426,18 @@ parsing.</li>
 <li>If <code>Cursor % BlockSize &gt; 0</code>:</li>
 <li>Re-read the partial tail from <code>.part</code>.</li>
 <li>Compute its SHA-256 and verify against the <code>TailHash</code> TLV.</li>
-<li>Raise <code>ControlFileError</code> on mismatch.</li>
+<li>On mismatch, reset the checkpoint and raise <code>ControlFileError</code>.</li>
 </ul>
 </li>
 </ol>
+<p>If <code>.part</code> is missing or shorter than <code>Cursor</code>, the engine MUST start over from
+byte 0.</p>
 <h3 id="44-finalization">4.4. Finalization<a class="headerlink" href="#44-finalization" title="Permanent link">&para;</a></h3>
 <p>Upon completion:</p>
 <ol>
-<li>Truncate junk past <code>Cursor</code>.</li>
+<li>Truncate junk past <code>Cursor</code>, then <code>fdatasync</code>.</li>
 <li>Move <code>.part</code> to destination.</li>
-<li>Unlink <code>.ctrl</code>.</li>
+<li>Unlink <code>.ctrl</code>, then <code>fsync</code> the directory.</li>
 <li>Return Tree Hash Fingerprint: <code>SHA256(Concatenated Hashes) + "-" + Count</code>.</li>
 </ol>
 

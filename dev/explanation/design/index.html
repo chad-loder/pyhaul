@@ -1564,6 +1564,10 @@ sequence throughout:</p>
 <li><strong>Finalization last.</strong> On completion, atomically rename <code>.part</code> to
    the destination path, then delete <code>.part.ctrl</code>.</li>
 </ol>
+<p>Starting over reverses the order. Before pyhaul overwrites <code>.part</code> from byte 0,
+it deletes <code>.part.ctrl</code> and calls <code>fsync</code> on the directory, so a crash can't
+leave an old checkpoint next to new data. Windows can't sync directories, so
+there this step protects against a killed process but not always a power cut.</p>
 <h3 id="why-atomic-rename">Why atomic rename<a class="headerlink" href="#why-atomic-rename" title="Permanent link">&para;</a></h3>
 <p>The alternative — writing directly to the destination file — leaves a
 window where a crash produces a partial file at the final path.
