@@ -1411,16 +1411,19 @@ behavior, catch your library's exceptions and re-raise as:</p>
 <li><code>TransportTLSError</code> — certificate or TLS handshake failures</li>
 <li><code>TransportUnsupportedError</code> — unsupported protocol/scheme</li>
 </ul>
-<p>This is optional. If you don't map errors, your library's native exceptions
-propagate through to the caller (which is fine — pyhaul's "transport errors
-pass through unwrapped" guarantee still holds).</p>
+<p><code>haul()</code> turns <code>TransportConnectionError</code>, and any <code>TransportError</code> during the
+download, into <code>PartialHaulError</code>. For the others it raises your library's
+exception, so use <code>raise ... from exc</code>. If you don't map errors, a lost
+connection raises your library's exception instead of <code>PartialHaulError</code>, and
+retry loops need to catch that too.</p>
 <h2 id="testing-your-adapter">Testing your adapter<a class="headerlink" href="#testing-your-adapter" title="Permanent link">&para;</a></h2>
-<p>The simplest test: download a small file and verify the hash:</p>
-<div class="python highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">pyhaul</span><span class="w"> </span><span class="kn">import</span> <span class="n">haul</span>
-<a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>
-<a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a><span class="n">pool</span> <span class="o">=</span> <span class="n">urllib3</span><span class="o">.</span><span class="n">PoolManager</span><span class="p">()</span>
-<a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a><span class="n">result</span> <span class="o">=</span> <span class="n">haul</span><span class="p">(</span><span class="s2">"https://httpbin.org/bytes/1024"</span><span class="p">,</span> <span class="n">pool</span><span class="p">,</span> <span class="n">dest</span><span class="o">=</span><span class="s2">"test.bin"</span><span class="p">)</span>
-<a id="__codelineno-6-5" name="__codelineno-6-5" href="#__codelineno-6-5"></a><span class="k">assert</span> <span class="nb">len</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">sha256</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mi">0</span>
+<p>The simplest test: download a small file and check its size:</p>
+<div class="python highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
+<a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">pyhaul</span><span class="w"> </span><span class="kn">import</span> <span class="n">haul</span>
+<a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a>
+<a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a><span class="n">pool</span> <span class="o">=</span> <span class="n">urllib3</span><span class="o">.</span><span class="n">PoolManager</span><span class="p">()</span>
+<a id="__codelineno-6-5" name="__codelineno-6-5" href="#__codelineno-6-5"></a><span class="n">haul</span><span class="p">(</span><span class="s2">"https://httpbin.org/bytes/1024"</span><span class="p">,</span> <span class="n">pool</span><span class="p">,</span> <span class="n">dest</span><span class="o">=</span><span class="s2">"test.bin"</span><span class="p">)</span>
+<a id="__codelineno-6-6" name="__codelineno-6-6" href="#__codelineno-6-6"></a><span class="k">assert</span> <span class="n">Path</span><span class="p">(</span><span class="s2">"test.bin"</span><span class="p">)</span><span class="o">.</span><span class="n">stat</span><span class="p">()</span><span class="o">.</span><span class="n">st_size</span> <span class="o">==</span> <span class="mi">1024</span>
 </code></pre></div>
 <p>For more thorough testing, verify resume behavior: start a download, interrupt
 it (e.g. by mocking a network error after N bytes), then call <code>haul()</code> again

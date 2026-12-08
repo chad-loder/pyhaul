@@ -810,6 +810,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#when-a-download-fails" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When a download fails
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#exception-hierarchy" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1211,6 +1222,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#when-a-download-fails" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When a download fails
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#exception-hierarchy" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1484,9 +1506,40 @@
 
 
 <h1 id="exceptions">Exceptions<a class="headerlink" href="#exceptions" title="Permanent link">&para;</a></h1>
-<p>All pyhaul exceptions inherit from <code>HaulError</code>. Transport errors from the
-underlying HTTP library (e.g. <code>httpx.ReadTimeout</code>, <code>requests.ConnectionError</code>)
-pass through <strong>unwrapped</strong> — you catch the types you already know.</p>
+<h2 id="when-a-download-fails">When a download fails<a class="headerlink" href="#when-a-download-fails" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>What happened</th>
+<th>What you get</th>
+<th>What to do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Network problem, like a dropped connection or a timeout</td>
+<td><code>PartialHaulError</code></td>
+<td>Call <code>haul()</code> again to resume</td>
+</tr>
+<tr>
+<td>Server is busy, like a 429 or 503</td>
+<td><code>UnexpectedStatusError</code> with <code>is_transient</code> set</td>
+<td>Wait at least <code>retry_after_seconds</code>, if the server sent it, then call <code>haul()</code> again. Give up if that's too long</td>
+</tr>
+<tr>
+<td>Any other HTTP error, like a 404</td>
+<td><code>UnexpectedStatusError</code></td>
+<td>Usually, give up</td>
+</tr>
+<tr>
+<td>Anything else your HTTP library raises, like a bad certificate</td>
+<td>That same exception, unchanged</td>
+<td>Handle it as you already do</td>
+</tr>
+</tbody>
+</table>
+<p>pyhaul raises a few rarer errors of its own, such as <code>DestinationError</code> for a bad
+path. They all inherit from <code>HaulError</code>.</p>
 <h2 id="exception-hierarchy">Exception hierarchy<a class="headerlink" href="#exception-hierarchy" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>HaulError
 <a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>├── PartialHaulError
@@ -1508,7 +1561,7 @@ pass through <strong>unwrapped</strong> — you catch the types you already know
 <tbody>
 <tr>
 <td><code>PartialHaulError</code></td>
-<td>Stream ended before all bytes arrived.</td>
+<td>Retryable network error: dropped or refused connection, timeout, incomplete download.</td>
 <td>Yes — call <code>haul()</code> again; progress is saved</td>
 </tr>
 <tr>
@@ -1537,14 +1590,14 @@ pass through <strong>unwrapped</strong> — you catch the types you already know
 <td>No — fix the path</td>
 </tr>
 <tr>
-<td><em>(native)</em></td>
-<td>Transport errors (<code>httpx.ReadTimeout</code>, <code>requests.ConnectionError</code>, etc.) pass through unwrapped.</td>
-<td>Usually yes</td>
+<td><em>Your HTTP library's exception</em></td>
+<td>Errors a retry won't fix, like a bad certificate.</td>
+<td>No</td>
 </tr>
 <tr>
 <td><code>TransportError</code></td>
-<td>Translated adapter / client I/O failure (timeout, TLS, reset, …) before pyhaul can complete the response.</td>
-<td>Usually yes</td>
+<td>Only for authors of <a href="../../guides/custom-transport/#error-mapping-optional-but-recommended">custom adapters</a>.</td>
+<td>—</td>
 </tr>
 </tbody>
 </table>

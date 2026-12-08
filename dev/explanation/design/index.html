@@ -1532,8 +1532,8 @@ protocol stays small — three methods: <a class="autorefs autorefs-internal" ti
 <li><strong>Your session is borrowed, not owned.</strong> pyhaul never creates,
   configures, or closes sessions. Auth headers, proxy config, connection
   pools — everything passes through unchanged.</li>
-<li><strong>Transport errors propagate unwrapped.</strong> <code>httpx.ReadTimeout</code> stays
-  <code>httpx.ReadTimeout</code>. You catch the types you already know.</li>
+<li><strong>Retryable network errors raise <code>PartialHaulError</code></strong>, whichever library you
+  use. See <a href="#exception-design">Exception design</a>.</li>
 <li><strong>Custom transports are easy.</strong> Implement <a class="autorefs autorefs-internal" title="            pyhaul.transport.protocols.TransportSession" href="../../reference/api/#pyhaul.transport.protocols.TransportSession"><code>TransportSession</code></a>
   (three methods) and register it. See <a href="../../guides/custom-transport/">Writing a Custom Adapter</a>.</li>
 </ul>
@@ -1542,7 +1542,8 @@ protocol stays small — three methods: <a class="autorefs autorefs-internal" ti
 <h2 id="exception-design">Exception design<a class="headerlink" href="#exception-design" title="Permanent link">&para;</a></h2>
 <p>pyhaul's exception hierarchy separates retryable from non-retryable errors:</p>
 <ul>
-<li><a class="autorefs autorefs-internal" title="              pyhaul._types.PartialHaulError(reason: str = '')" href="../../reference/exceptions/#pyhaul._types.PartialHaulError"><code>PartialHaulError</code></a> — the stream ended early, but progress is saved. Retry.</li>
+<li><a class="autorefs autorefs-internal" title="              pyhaul._types.PartialHaulError(reason: str = '')" href="../../reference/exceptions/#pyhaul._types.PartialHaulError"><code>PartialHaulError</code></a> — a retryable network error, for example a dropped
+  connection or a timeout. Progress is saved. Retry.</li>
 <li><a class="autorefs autorefs-internal" title="              pyhaul._types.UnexpectedStatusError(status_code: int, headers: TransportHeaders, reason: str = '')" href="../../reference/exceptions/#pyhaul._types.UnexpectedStatusError"><code>UnexpectedStatusError</code></a> — server returned a non-download status
   (408, 425, 429, many 5xx, CDN-specific codes, 404, …). Check <code>exc.is_transient</code> (or <code>exc.is_server_error</code> for any HTTP 5xx) to decide whether to retry,
   and inspect <code>exc.retry_after</code> / <code>exc.retry_after_seconds</code> for server-requested backoff.</li>
@@ -1551,8 +1552,8 @@ protocol stays small — three methods: <a class="autorefs autorefs-internal" ti
 <li><a class="autorefs autorefs-internal" title="            pyhaul._types.ControlFileError" href="../../reference/exceptions/#pyhaul._types.ControlFileError"><code>ControlFileError</code></a> — the checkpoint file is corrupt. Auto-recovers on next
   attempt.</li>
 </ul>
-<p>Transport errors from the underlying HTTP library pass through unwrapped to
-preserve the caller's existing error-handling code.</p>
+<p>Errors a retry won't fix, like a bad certificate, surface as the exception your
+HTTP library already raises, so your existing error handling keeps working.</p>
 <p>For the full exception table, see <a href="../../reference/exceptions/">Exceptions Reference</a>.</p>
 <h2 id="crash-safety">Crash safety<a class="headerlink" href="#crash-safety" title="Permanent link">&para;</a></h2>
 <p>The order of writes matters. pyhaul uses a strict three-phase
@@ -1634,7 +1635,7 @@ the control file. On resume, only the <strong>last partial block</strong> (at mo
 needs to be re-read and verified against its stored tail hash. All
 previously completed blocks are trusted via their stored digests. This makes
 resume validation O(block_size), not O(file_size).</p>
-<p>On completion, the final file hash is computed as
+<p>On completion, <code>CompleteHaul.tree_hash</code> is computed as
 <code>SHA-256(concatenated block hashes)</code>, formatted as <code>&lt;hex&gt;-&lt;count&gt;</code>. This is
 a tree hash — the digest of digests — not a flat hash of the file content.
 It can be computed incrementally without ever holding the entire file in

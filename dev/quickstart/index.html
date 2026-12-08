@@ -1226,19 +1226,22 @@ what you already use:</p>
       async
   " href="../reference/api/#pyhaul.async_engine.haul_async"><code>haul_async()</code></a> for
 async code). Pass a URL, your HTTP client, and a destination path:</p>
-<div class="python highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">httpx</span>
-<a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">pyhaul</span><span class="w"> </span><span class="kn">import</span> <span class="n">haul</span>
-<a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a>
-<a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a><span class="k">with</span> <span class="n">httpx</span><span class="o">.</span><span class="n">Client</span><span class="p">()</span> <span class="k">as</span> <span class="n">client</span><span class="p">:</span>
-<a id="__codelineno-6-5" name="__codelineno-6-5" href="#__codelineno-6-5"></a>    <span class="n">result</span> <span class="o">=</span> <span class="n">haul</span><span class="p">(</span><span class="s2">"https://example.com/big.zip"</span><span class="p">,</span> <span class="n">client</span><span class="p">,</span> <span class="n">dest</span><span class="o">=</span><span class="s2">"big.zip"</span><span class="p">)</span>
-<a id="__codelineno-6-6" name="__codelineno-6-6" href="#__codelineno-6-6"></a>    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"done: sha256=</span><span class="si">{</span><span class="n">result</span><span class="o">.</span><span class="n">sha256</span><span class="p">[:</span><span class="mi">16</span><span class="p">]</span><span class="si">}</span><span class="s2">…"</span><span class="p">)</span>
+<div class="python highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
+<a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a><span class="kn">import</span><span class="w"> </span><span class="nn">httpx</span>
+<a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a><span class="kn">from</span><span class="w"> </span><span class="nn">pyhaul</span><span class="w"> </span><span class="kn">import</span> <span class="n">haul</span>
+<a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a>
+<a id="__codelineno-6-5" name="__codelineno-6-5" href="#__codelineno-6-5"></a><span class="n">dest</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="s2">"big.zip"</span><span class="p">)</span>
+<a id="__codelineno-6-6" name="__codelineno-6-6" href="#__codelineno-6-6"></a><span class="k">with</span> <span class="n">httpx</span><span class="o">.</span><span class="n">Client</span><span class="p">()</span> <span class="k">as</span> <span class="n">client</span><span class="p">:</span>
+<a id="__codelineno-6-7" name="__codelineno-6-7" href="#__codelineno-6-7"></a>    <span class="n">result</span> <span class="o">=</span> <span class="n">haul</span><span class="p">(</span><span class="s2">"https://example.com/big.zip"</span><span class="p">,</span> <span class="n">client</span><span class="p">,</span> <span class="n">dest</span><span class="o">=</span><span class="n">dest</span><span class="p">)</span>
+<a id="__codelineno-6-8" name="__codelineno-6-8" href="#__codelineno-6-8"></a>    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"done: </span><span class="si">{</span><span class="n">dest</span><span class="o">.</span><span class="n">stat</span><span class="p">()</span><span class="o">.</span><span class="n">st_size</span><span class="si">:</span><span class="s2">,</span><span class="si">}</span><span class="s2"> bytes"</span><span class="p">)</span>
 </code></pre></div>
 <p><code>haul()</code> returns a <a class="autorefs autorefs-internal" title="              pyhaul._types.CompleteHaul(*, elapsed: float, sha256: str, etag: ETag, content_type: str)
 
   
       dataclass
-  " href="../reference/api/#pyhaul._types.CompleteHaul"><code>CompleteHaul</code></a> on success, which carries the SHA-256 tree
-hash, ETag, and content type.</p>
+  " href="../reference/api/#pyhaul._types.CompleteHaul"><code>CompleteHaul</code></a> on success and raises an exception
+otherwise. <code>CompleteHaul</code> carries the ETag, the content type and a <code>tree_hash</code>, which is not the
+file's ordinary SHA-256.</p>
 <h2 id="what-happens-on-interruption">What happens on interruption<a class="headerlink" href="#what-happens-on-interruption" title="Permanent link">&para;</a></h2>
 <p>If the download is interrupted — network drop, process kill, <code>Ctrl-C</code> — two
 sidecar files remain on disk:</p>
@@ -1291,8 +1294,8 @@ detect a new file of the same size.</p>
   " href="../reference/api/#pyhaul._types.HaulState"><code>HaulState</code></a> is an optional mutable bag updated in-place throughout the
 download — useful for progress reporting or deciding whether to retry.</p>
 <h2 id="track-progress">Track progress<a class="headerlink" href="#track-progress" title="Permanent link">&para;</a></h2>
-<p>Pass <code>on_progress</code> to get called once when the download starts, before any
-bytes are written, and then after each chunk lands on disk:</p>
+<p>Pass <code>on_progress</code> to get called once as soon as the response headers arrive,
+before any of the file is downloaded, and then after each chunk lands on disk:</p>
 <div class="python highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="k">def</span><span class="w"> </span><span class="nf">show_progress</span><span class="p">(</span><span class="n">state</span><span class="p">:</span> <span class="n">HaulState</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
 <a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>    <span class="k">if</span> <span class="n">state</span><span class="o">.</span><span class="n">reported_length</span><span class="p">:</span>
 <a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a>        <span class="n">pct</span> <span class="o">=</span> <span class="n">state</span><span class="o">.</span><span class="n">valid_length</span> <span class="o">/</span> <span class="n">state</span><span class="o">.</span><span class="n">reported_length</span> <span class="o">*</span> <span class="mi">100</span>
@@ -1301,9 +1304,11 @@ bytes are written, and then after each chunk lands on disk:</p>
 <a id="__codelineno-9-6" name="__codelineno-9-6" href="#__codelineno-9-6"></a>
 <a id="__codelineno-9-7" name="__codelineno-9-7" href="#__codelineno-9-7"></a><span class="n">result</span> <span class="o">=</span> <span class="n">haul</span><span class="p">(</span><span class="n">url</span><span class="p">,</span> <span class="n">client</span><span class="p">,</span> <span class="n">dest</span><span class="o">=</span><span class="s2">"big.zip"</span><span class="p">,</span> <span class="n">state</span><span class="o">=</span><span class="n">state</span><span class="p">,</span> <span class="n">on_progress</span><span class="o">=</span><span class="n">show_progress</span><span class="p">)</span>
 </code></pre></div>
-<p>The first call already has the total size, if the server sent one, and the
-position the download resumes from. Your progress bar needs no extra request.
-<code>state.bytes_read</code> can be 0 in that call, so don't divide by it.</p>
+<p>The first call lets your UI respond right away, instead of looking stuck while
+the first chunk downloads on a slow connection. It already has the total size,
+if the server sent one, and the position the download resumes from, so your
+progress bar needs no extra request. <code>state.bytes_read</code> can be 0 in that call,
+so don't divide by it.</p>
 <div class="admonition note">
 <p class="admonition-title">Progress can move backward between retries</p>
 <p>If the remote file changed, or the server ignores <code>Range</code>, pyhaul starts
