@@ -130,6 +130,10 @@ of the data on disk, implementers MUST follow this sequence:
     - `fsync` the `.tmp` file.
     - `rename` (or `replace`) the `.tmp` over the existing `.ctrl` file.
 
+Before starting over from byte 0, implementers MUST delete the Control File and
+`fsync` its directory, and only then open, resize or write `.part`. Otherwise a
+crash could leave a Control File that vouches for overwritten bytes.
+
 ### 4.2. Reading Strategy
 
 A robust implementer SHOULD parse the file using this strategy:
@@ -160,13 +164,16 @@ Before appending network data, the engine MUST validate:
     - If `Cursor % BlockSize > 0`:
       - Re-read the partial tail from `.part`.
       - Compute its SHA-256 and verify against the `TailHash` TLV.
-      - Raise `ControlFileError` on mismatch.
+      - On mismatch, reset the checkpoint and raise `ControlFileError`.
+
+If `.part` is missing or shorter than `Cursor`, the engine MUST start over from
+byte 0.
 
 ### 4.4. Finalization
 
 Upon completion:
 
-1. Truncate junk past `Cursor`.
+1. Truncate junk past `Cursor`, then `fdatasync`.
 2. Move `.part` to destination.
-3. Unlink `.ctrl`.
+3. Unlink `.ctrl`, then `fsync` the directory.
 4. Return Tree Hash Fingerprint: `SHA256(Concatenated Hashes) + "-" + Count`.

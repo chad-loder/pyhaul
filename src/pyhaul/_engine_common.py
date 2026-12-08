@@ -42,6 +42,7 @@ from pyhaul.fs import path_fits
 from pyhaul.headers import DEFAULT_HEADERS, merge_headers
 from pyhaul.persist import (
     ctrl_path_for,
+    remove_durably,
     write_atomic,
 )
 from pyhaul.transport._headers import TransportHeaders
@@ -127,6 +128,16 @@ def prepare_haul(
             cp = registry.load(ctrl_path.read_bytes())
         except ControlFileError:
             cp = None
+
+    part_size = part_path.stat().st_size if part_path.exists() else 0
+    if cp and part_size < cp.valid_length:
+        logger.warning(
+            "%s has %s bytes but its checkpoint records %s; starting over",
+            part_path,
+            part_size,
+            cp.valid_length,
+        )
+        cp = None
 
     start = cp.start if cp else 0
     cursor = cp.valid_length if cp else 0
@@ -289,9 +300,7 @@ def _on_416(
             if change := _resource_change(prep, length=cr.instance_length, etag=resp_etag or prep.stored_etag):
                 _restart(prep, state, f"resource changed: {change}")
 
-            if prep.part_path.exists() and prep.part_path.stat().st_size > prep.cursor:
-                with prep.part_path.open("r+b") as f:
-                    f.truncate(prep.cursor)
+            _trim_part_file(prep.part_path, prep.cursor)
 
             # Re-read for tree hash
             final_sha = HashBuilder.hash_file(prep.part_path, block_size=prep.block_size)
@@ -381,6 +390,9 @@ def _plan_206(
             if prep.tail_hash:
                 actual_tail_hash = hashlib.sha256(tail).digest()
                 if actual_tail_hash != prep.tail_hash:
+                    _reset_checkpoint(prep.ctrl_path, prep.start, prep.block_size)
+                    state.valid_length = 0
+                    state.hashes = []
                     raise ControlFileError("integrity error: local tail corruption detected")
 
             hb.update(tail)
@@ -481,6 +493,10 @@ def open_part_file(plan: StreamPlan, part_path: Path) -> int:
     Returns an ``os``-level file descriptor.  The caller MUST close it.
     """
     part_path.parent.mkdir(parents=True, exist_ok=True)
+    if plan.cursor == 0:
+        # Must happen before .part changes: a crash would otherwise leave a
+        # checkpoint that vouches for overwritten or preallocated bytes.
+        remove_durably(ctrl_path_for(part_path))
     open_flags = os.O_RDWR | os.O_CREAT
     # Windows: default is text mode; O_BINARY turns off CRLF translation for raw bytes
     # (os.write would otherwise corrupt network chunk bytes and file hashes / lengths).
@@ -533,10 +549,7 @@ def after_stream(plan: StreamPlan, prep: PrepareHaul, state: HaulState) -> Compl
         save_checkpoint(prep.ctrl_path, plan, prep)
         raise PartialHaulError("stream ended before extent reached")
 
-    actual = prep.part_path.stat().st_size
-    if actual > plan.cursor:
-        with prep.part_path.open("r+b") as f:
-            f.truncate(plan.cursor)
+    _trim_part_file(prep.part_path, plan.cursor)
 
     return finalize(
         prep.dest_path,
@@ -554,6 +567,14 @@ def after_stream(plan: StreamPlan, prep: PrepareHaul, state: HaulState) -> Compl
 # ─── Finalization ─────────────────────────────────────────────────
 
 
+def _trim_part_file(part_path: Path, length: int) -> None:
+    """Cut junk past *length*, and sync so that it can't reappear in dest after a power cut."""
+    if part_path.stat().st_size > length:
+        with part_path.open("r+b") as f:
+            f.truncate(length)
+            datasync(f.fileno())
+
+
 def finalize(
     dest_path: Path,
     part_path: Path,
@@ -568,7 +589,7 @@ def finalize(
 ) -> CompleteHaul:
     """Rename ``.part`` -> dest, delete ``.ctrl``, hash the result."""
     part_path.rename(dest_path)
-    ctrl_path.unlink(missing_ok=True)
+    remove_durably(ctrl_path)
     state.is_complete = True
     state.valid_length = valid_length
     return CompleteHaul(

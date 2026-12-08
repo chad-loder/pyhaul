@@ -160,6 +160,11 @@ sequence throughout:
 3. **Finalization last.** On completion, atomically rename `.part` to
    the destination path, then delete `.part.ctrl`.
 
+Starting over reverses the order. Before pyhaul overwrites `.part` from byte 0,
+it deletes `.part.ctrl` and calls `fsync` on the directory, so a crash can't
+leave an old checkpoint next to new data. Windows can't sync directories, so
+there this step protects against a killed process but not always a power cut.
+
 ### Why atomic rename
 
 The alternative — writing directly to the destination file — leaves a
