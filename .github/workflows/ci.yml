@@ -303,6 +303,50 @@ jobs:
           name: combined
           token: ${{ secrets.CODECOV_TOKEN }}
 
+  # The py3-none-any wheel also installs on free-threaded Python. Only HTTP clients that
+  # advertise support, with a classifier or a free-threaded wheel, are installed here.
+  test-free-threaded:
+    name: Test (ubuntu / Python ${{ matrix.python-version }} free-threaded)
+    needs: [plan, build]
+    if: needs.plan.outputs.run-tests == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - python-version: 3.14t
+            skip: --no-install-package=httpx
+          - python-version: 3.15t
+            skip: --no-install-package=httpx --no-install-package=wreq
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: Packages
+          path: dist/
+      - name: Set up uv
+        uses: $/.github/actions/setup-uv-pinned
+        with:
+          python-version: ${{ matrix.python-version }}
+          enable-cache: "true"
+          save-cache: ${{ env.UV_CACHE_SAVE }}
+      - name: Install deps + wheel
+        env:
+          SKIP: ${{ matrix.skip }}
+        run: |
+          read -ra skip <<<"$SKIP"
+          uv sync --frozen --no-build --no-default-groups --group test --no-install-project "${skip[@]}"
+          uv pip install --no-deps dist/pyhaul-*.whl
+          rm -rf src
+      - name: pytest
+        env:
+          PYHAUL_LIVE_MATRIX: reduced
+        run: .venv/bin/pytest --no-cov
+
   test-floors:
     name: Test (ubuntu / Python 3.12 / HTTP client minimums)
     needs: [plan, lint]
@@ -470,11 +514,11 @@ jobs:
   ci-ok:
     name: CI green
     if: always()
-    needs: [lint, build, test-stable, test-floors, test-urllib3, install-dev, coverage, meta, scan-gate]
+    needs: [lint, build, test-stable, test-free-threaded, test-floors, test-urllib3, install-dev, coverage, meta, scan-gate]
     runs-on: ubuntu-latest
     permissions: {}
     steps:
       - uses: re-actors/alls-green@b5b5b37504aa4183270bd3d855c52a67f212be35 # v1.3.0
         with:
-          allowed-skips: test-stable, test-floors, test-urllib3, coverage
+          allowed-skips: test-stable, test-free-threaded, test-floors, test-urllib3, coverage
           jobs: ${{ toJSON(needs) }}
