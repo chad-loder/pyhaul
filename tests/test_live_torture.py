@@ -476,6 +476,44 @@ def test_file_that_became_empty_is_replaced(http: HttpTest) -> None:
     assert http.output == b""
 
 
+@pytest.mark.parametrize("saved", [0, 3])
+def test_bare_416_is_retried_without_range(http: HttpTest, saved: int) -> None:
+    """S3 answers a range of an empty file with a 416 that has no ``Content-Range``.
+
+    The caller's own ``Range`` must not be sent in place of pyhaul's.
+    """
+    ranges: list[tuple[int, int] | None] = []
+    http.serve(b"").before_each(lambda req, _state: ranges.append(req.range))
+    http._state.omit_416_content_range = True
+    if saved:
+        http.part_path.parent.mkdir(parents=True, exist_ok=True)
+        http.part_path.write_bytes(b"old")
+        _write_synthetic_ctrl(http, valid_length=saved, extent=6, etag='"v1"')
+
+    with pytest.raises(PartialHaulError):
+        http.haul(headers={"range": "bytes=1-"})
+    assert not http.dest.exists()
+    http.haul(headers={"range": "bytes=1-"})
+
+    assert ranges == [(saved, -1), None]
+    assert http.output == b""
+    assert not http.part_path.exists()
+
+
+def test_bare_416_for_nonempty_file_downloads_it_on_retry(http: HttpTest) -> None:
+    """The saved bytes run past the end of a file that shrank but isn't empty."""
+    http.serve(b"ab")
+    http._state.omit_416_content_range = True
+    http.part_path.parent.mkdir(parents=True, exist_ok=True)
+    http.part_path.write_bytes(b"old")
+    _write_synthetic_ctrl(http, valid_length=3, extent=6, etag='"v1"')
+
+    with pytest.raises(PartialHaulError):
+        http.haul()
+    http.haul()
+    assert http.output == b"ab"
+
+
 def test_body_longer_than_total_length_is_rejected(http: HttpTest) -> None:
     """The server sends more bytes than ``/TOTAL`` announced. The file must not
     be delivered, and the next haul must start over."""

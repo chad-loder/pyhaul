@@ -20,7 +20,10 @@
    pyhaul treats that like **200** (same cursor reset).
 5. **416 Range Not Satisfiable** — the server's reported total matches
    the cursor (already complete, or an empty file) or the representation
-   shrank (checkpoint reset, next call restarts).
+   shrank (checkpoint reset, next call restarts). S3 and some other servers
+   send no total for an empty file. pyhaul then resets the checkpoint too, and
+   the next call leaves out `Range` to get a normal **200**. An empty file
+   therefore takes two calls on those servers.
 
 The engine handles each case without caller intervention.
 
