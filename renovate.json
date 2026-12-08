@@ -36,6 +36,14 @@
       "customType": "regex",
       "managerFilePatterns": ["/^\\.github/(workflows|actions)/.+\\.ya?ml$/"],
       "matchStrings": ["\"(?<currentValue>[^\"]+)\" # renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)"]
+    },
+    {
+      "description": "Renovate image, looked up on Docker Hub because GHCR has no release dates for the cooldown; both registries serve the same digest",
+      "customType": "regex",
+      "managerFilePatterns": ["/^\\.github/workflows/renovate\\.yml$/"],
+      "matchStrings": ["renovate-version: (?<currentValue>[0-9.]+)@(?<currentDigest>sha256:[a-f0-9]{64})"],
+      "depNameTemplate": "renovate/renovate",
+      "datasourceTemplate": "docker"
     }
   ],
   "schedule": ["* 0-4 * * 1"],
@@ -132,6 +140,12 @@
       "minimumReleaseAge": "14 days",
       "labels": ["security", "privileged-action"],
       "prPriority": 10
+    },
+    {
+      "description": "The custom manager for renovate/renovate updates this image",
+      "matchManagers": ["github-actions"],
+      "matchPackageNames": ["ghcr.io/renovatebot/renovate"],
+      "enabled": false
     },
     {
       "description": "Low-privilege actions: grouped, standard cooldown",
