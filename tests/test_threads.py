@@ -34,14 +34,15 @@ class _DroppingHandler(http.server.BaseHTTPRequestHandler):
     """Serve ``_FILES``, and close every connection after ``_PER_CONNECTION`` bytes."""
 
     def do_GET(self) -> None:
-        content = _FILES[int(self.path[1:])]
+        n = int(self.path[1:])
+        content = _FILES[n]
         match = re.fullmatch(r"bytes=(\d+)-", self.headers["Range"])
         assert match
         start = int(match[1])
         self.send_response(206)
         self.send_header("Content-Range", f"bytes {start}-{len(content) - 1}/{len(content)}")
         self.send_header("Content-Length", str(len(content) - start))
-        self.send_header("ETag", f'"{self.path[1:]}"')
+        self.send_header("ETag", f'"{n}"')
         self.end_headers()
         self.wfile.write(content[start : start + _PER_CONNECTION])
 
