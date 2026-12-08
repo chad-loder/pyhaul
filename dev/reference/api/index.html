@@ -2476,8 +2476,13 @@
 <p><em>state</em>, when provided, is a :class:<code>HaulState</code> updated in-place
 throughout the download — always accurate regardless of how the
 function exits.</p>
-<p><em>on_progress</em>, if set, is called after each chunk is written with the
-current <em>state</em> (synchronous; keep it fast — e.g. progress UI, metrics).</p>
+<p><em>on_progress</em>, if set, is called with the current <em>state</em> once before
+the first chunk is read, then after each chunk is written (synchronous;
+keep it fast — e.g. progress UI, metrics).  The first call lets a
+progress bar show the total, if the server sent one, and the resume
+position right away; <code>bytes_read</code> may still be 0.  There are no calls
+if the response has nothing to stream, such as a 416 for a file that is
+already complete.</p>
 <p>Returns :class:<code>CompleteHaul</code> on success.  Raises
 :class:<code>PartialHaulError</code> when the stream ends before all bytes
 arrive (the <code>.part</code> and <code>.part.ctrl</code> files remain on disk for
@@ -2513,7 +2518,8 @@ underlying HTTP library propagate unwrapped.</p>
 <p><em>state</em>, when provided, is a :class:<code>HaulState</code> updated in-place
 throughout the download — always accurate regardless of how the
 function exits.</p>
-<p><em>on_progress</em>, if set, is called after each chunk.  It may be an
+<p><em>on_progress</em>, if set, is called once before the first chunk is read,
+then after each chunk, as in :func:<code>pyhaul.engine.haul</code>.  It may be an
 ordinary synchronous callable or return an awaitable (for example
 an <code>async def</code>); when the return value is awaitable, it is
 awaited before the next chunk is read.  :func:<code>pyhaul.engine.haul</code>
@@ -2637,7 +2643,8 @@ zero.</p>
 the server, derived from the <code>Content-Range</code> (complete-length) or
 <code>Content-Length</code> headers.  It may be <code>None</code> if the server omits
 the total, and may not match the final on-disk size if the server
-misbehaves.  (Useful for progress UIs.)</p>
+misbehaves.  It can change between attempts if the resource changed.
+(Useful for progress UIs.)</p>
 
 
 
