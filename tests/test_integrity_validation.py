@@ -128,6 +128,46 @@ def test_resume_tail_corruption_detected(tmp_path: Path) -> None:
     assert dest.read_bytes() == full_body
 
 
+@pytest.mark.parametrize(
+    ("valid_length", "damaged_byte"),
+    [
+        pytest.param(10, 3, id="resume-at-block-boundary"),
+        pytest.param(20, 3, id="complete-first-block"),
+        pytest.param(20, 13, id="complete-last-block"),
+        pytest.param(18, 3, id="complete-with-partial-block"),
+    ],
+)
+def test_damaged_full_block_is_detected(tmp_path: Path, valid_length: int, damaged_byte: int) -> None:
+    """A resume checks the last block, and a 416 for a complete file checks all of them."""
+    body = b"0123456789ABCDEFGHIJ"[: max(valid_length, 18)]
+    dest = tmp_path / "out.bin"
+    part_path = dest.with_suffix(dest.suffix + ".part")
+    saved = bytearray(body[:valid_length])
+    saved[damaged_byte] ^= 1
+    part_path.write_bytes(saved)
+    full_blocks, tail_length = divmod(valid_length, 10)
+    cp = Checkpoint(
+        version=LATEST_VERSION,
+        start=0,
+        extent=len(body),
+        valid_length=valid_length,
+        etag=ETag.from_canonical('"v1"'),
+        block_size=10,
+        hashes=[_get_hash(body[i * 10 : (i + 1) * 10]) for i in range(full_blocks)],
+        tail_hash=_get_hash(body[full_blocks * 10 : valid_length]) if tail_length else None,
+        reported_length=len(body),
+    )
+    write_atomic(ctrl_path_for(part_path), registry.dump(cp))
+    session = RangeSession(body)
+
+    with pytest.raises(ControlFileError, match="integrity error"):
+        haul(_TEST_URL, session, dest=dest)
+    assert not dest.exists()
+
+    haul(_TEST_URL, session, dest=dest)
+    assert dest.read_bytes() == body
+
+
 class RangeSession(MockSession):
     """Serves *content* according to the request's ``Range`` header."""
 

@@ -394,6 +394,11 @@ class HashBuilder:
     @staticmethod
     def hash_file(path: str | Path, block_size: int = 8 * 1024 * 1024) -> str:
         """Compute the tree hash of a complete file on disk."""
+        return HashBuilder.of_file(path, block_size).finalize()
+
+    @staticmethod
+    def of_file(path: str | Path, block_size: int = 8 * 1024 * 1024) -> HashBuilder:
+        """Return a builder that has been fed all of the file at *path*."""
         hb = HashBuilder(block_size=block_size)
         with Path(path).open("rb") as f:
             while True:
@@ -401,4 +406,4 @@ class HashBuilder:
                 if not chunk:
                     break
                 hb.update(chunk)
-        return hb.finalize()
+        return hb
