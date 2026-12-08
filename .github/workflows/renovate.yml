@@ -56,11 +56,14 @@ jobs:
           permission-vulnerability-alerts: read
 
       - name: Self-hosted Renovate
-        uses: renovatebot/github-action@6d26fcf0275dc65624cbc3d51fe78bc773f98321 # v46.3.6
+        uses: renovatebot/github-action@6ade2f452bcca36cb9f578a9ca21cb1f16894fa5 # v48.0.1
         with:
           token: ${{ steps.token.outputs.token }}
+          renovate-version: 45.6.4@sha256:552077ba188ea9baaf4dd6f962cb04cd334f12e55dad653369f402a400040985
         env:
           RENOVATE_REPOSITORIES: ${{ github.repository }}
+          # Docker Hub refuses anonymous requests past page 10 of a tag list
+          RENOVATE_DOCKER_MAX_PAGES: "10"
           RENOVATE_ONBOARDING: "false"
           RENOVATE_REQUIRE_CONFIG: "optional"
           RENOVATE_DRY_RUN: ${{ (github.event_name == 'workflow_dispatch' && (inputs.dry-run == 'true' || inputs.dry-run == true)) && 'full' || '' }}
