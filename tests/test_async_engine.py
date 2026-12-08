@@ -280,7 +280,7 @@ class TestAsyncResume206:
                     start=0,
                     extent=10,
                     valid_length=5,
-                    etag=ETag.from_canonical("test"),
+                    etag=ETag.from_canonical('"test"'),
                     block_size=8 * 1024 * 1024,
                     hashes=[],
                     reported_length=10,

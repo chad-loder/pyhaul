@@ -11,75 +11,47 @@ the semantic triple ``(opaque_tag, is_weak, is_wildcard)`` matters — so the sa
 logical validator compares equal regardless of quoting quirks in the original
 header bytes.
 
-Checkpoint TLV payloads use :meth:`EntityTag.to_canonical` / :meth:`EntityTag.from_canonical`:
-RFC ``entity-tag`` shaped strings (strong ``"<opaque>"``, weak ``W/"<opaque>"``, or ``*``),
-so delimiters are explicit and every opaque round-trips byte-identically.
-Legacy bare-token blobs (``abc`` / ``W/abc``) still decode via :meth:`from_canonical`.
+An opaque is compared and sent back character by character. A backslash is an ordinary
+character: RFC 9110 ``opaque-tag`` is not a ``quoted-string`` and has no escapes.
 
-Unquoted opaques allow non-ASCII Unicode (matching tolerant HTTP header field decoding as in
-libraries like httpx: ascii / utf-8 / latin-1 fallbacks on the wire). Structural characters
-(SP, HTAB, CR, LF, ``"``, ``,``), other ASCII controls (below SP), and DEL are still rejected.
+Checkpoint TLV payloads use :meth:`EntityTag.to_canonical` / :meth:`EntityTag.from_canonical`:
+``"<opaque>"``, ``W/"<opaque>"`` or ``*``, or ``<opaque>`` / ``W/<opaque>`` if the server
+sent the tag without quotes.
+
+Opaques allow non-ASCII characters, because ``etagc`` includes bytes 0x80-0xFF and HTTP
+clients decode those differently. ``"``, ASCII controls and DEL are rejected. Unquoted
+opaques also can't contain SP or ``,``.
 """
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Final, final
 
-# ─── Module-private grammar helpers (no allocations on hot absent path) ───
+# ─── Module-private grammar helpers ───
 
-_MIN_WHOLE_QUOTED_CHARS = 2  # opening ``"`` + closing ``"`` (fast path: no escapes)
+# RFC 9110 sets no limit. Longer tags could exceed a server's request header
+# limit when sent back, or the checkpoint's 65,535-byte field.
+_MAX_TAG_BYTES = 1024
 
-# Unquoted opaque: allow Unicode (obs-text-friendly); still forbid RFC-ish separators and C0 + DEL.
-_UNQUOTED_DISALLOWED_CHARS = frozenset(' \t\r\n",')
-_UNQUOTED_MIN_CODE_POINT = 32  # exclude ASCII controls (SP handled via disallowed set)
-_UNQUOTED_DEL_CODE_POINT = 127
+# CR or LF in a tag that is sent back would inject request headers.
+_UNSAFE_CHARACTER = re.compile(r'[\x00-\x1f"\x7f]')
+_QUOTED_OPAQUE = re.compile(r'"([^\x00-\x1f"\x7f]*)"')
+_UNQUOTED_OPAQUE = re.compile(r'[^\x00-\x20",\x7f]+')
+_VALID_ASCII_STRONG_TAG = re.compile(r'"[\x21\x23-\x7e]*"')
 
 
-def _opaque_ok_unquoted_token(value: str) -> bool:
-    """True if *value* is usable as a legacy bare opaque (no surrounding quotes).
+def _fits_checkpoint(value: str) -> bool:
+    """True if *value* is short enough and has a byte representation.
 
-    Allows non-ASCII (consistent with quoted-string results once headers are decoded). Still
-    rejects whitespace / quote / comma and ASCII control characters (C0 + DEL), which cannot
-    appear in a stable bare token.
+    ``surrogateescape`` covers clients such as aiohttp, which decode invalid
+    UTF-8 header bytes to lone surrogates.
     """
-    if not value:
+    try:
+        return len(value.encode("utf-8", "surrogateescape")) <= _MAX_TAG_BYTES
+    except UnicodeEncodeError:
         return False
-    if any(c in _UNQUOTED_DISALLOWED_CHARS for c in value):
-        return False
-    return all((o := ord(c)) >= _UNQUOTED_MIN_CODE_POINT and o != _UNQUOTED_DEL_CODE_POINT for c in value)
-
-
-def _parse_leading_quoted_opaque_whole(value: str) -> str | None:
-    """Parse ``quoted-string`` consuming *value* entirely (RFC 9110 ``quoted-string``)."""
-    if not value.startswith('"'):
-        return None
-    # Fast path: no backslashes → no quoted-pairs; require exactly two ``"`` so the only
-    # closing quote is the final octet (rejects ``"a"b"`` without falling through).
-    if (
-        len(value) >= _MIN_WHOLE_QUOTED_CHARS
-        and value.endswith('"')
-        and "\\" not in value
-        and value.count('"') == _MIN_WHOLE_QUOTED_CHARS
-    ):
-        return value[1:-1]
-    i = 1
-    chunks: list[str] = []
-    while i < len(value):
-        c = value[i]
-        if c == "\\":
-            if i + 1 >= len(value):
-                return None
-            chunks.append(value[i + 1])
-            i += 2
-        elif c == '"':
-            if i != len(value) - 1:
-                return None
-            return "".join(chunks)
-        else:
-            chunks.append(c)
-            i += 1
-    return None
 
 
 def _split_weak_prefix(value: str) -> tuple[bool, str]:
@@ -87,10 +59,6 @@ def _split_weak_prefix(value: str) -> tuple[bool, str]:
     if value.casefold().startswith("w/"):
         return True, value[2:].lstrip()
     return False, value
-
-
-def _escape_opaque_for_dquotes(opaque: str) -> str:
-    return opaque.replace("\\", "\\\\").replace('"', '\\"')
 
 
 # ─── Public model ───
@@ -130,19 +98,22 @@ class EntityTag:
         if self.opaque_tag == "" and self.is_weak:
             msg = "weak validator requires a non-empty opaque_tag"
             raise ValueError(msg)
+        if _UNSAFE_CHARACTER.search(self.opaque_tag):
+            msg = "opaque_tag cannot contain a double quote or control character"
+            raise ValueError(msg)
 
     @classmethod
-    def parse_header_value(cls, raw: str) -> EntityTag:  # noqa: PLR0911
+    def parse_header_value(cls, raw: str) -> EntityTag:
         """Parse an ``ETag`` / ``If-Match`` style field-value fragment.
 
-        Accepts RFC ``quoted-string`` and liberal unquoted tokens. A strong empty
+        Accepts RFC ``entity-tag`` and liberal unquoted tokens. A strong empty
         quoted opaque (``""``) is valid grammar and preserved on the instance
         (including :attr:`raw_value`). ``W/""`` yields :data:`EMPTY_ETAG` because weak
-        validators require a non-empty opaque here. Malformed input yields
-        :data:`EMPTY_ETAG`. Whitespace-only → :data:`EMPTY_ETAG`.
+        validators require a non-empty opaque here. Malformed input, and input over
+        1,024 bytes, yields :data:`EMPTY_ETAG`. Whitespace-only → :data:`EMPTY_ETAG`.
         """
         stripped = raw.strip()
-        if not stripped:
+        if not stripped or not _fits_checkpoint(stripped):
             return EMPTY_ETAG
 
         if stripped == "*":
@@ -154,14 +125,9 @@ class EntityTag:
             )
 
         weak, body = _split_weak_prefix(stripped)
-        if not body:
-            return EMPTY_ETAG
-
-        if body.startswith('"'):
-            opaque = _parse_leading_quoted_opaque_whole(body)
-            if opaque is None:
-                return EMPTY_ETAG
-        elif _opaque_ok_unquoted_token(body):
+        if quoted := _QUOTED_OPAQUE.fullmatch(body):
+            opaque = quoted[1]
+        elif _UNQUOTED_OPAQUE.fullmatch(body):
             opaque = body
         else:
             return EMPTY_ETAG
@@ -178,12 +144,9 @@ class EntityTag:
 
     @classmethod
     def from_canonical(cls, value: str) -> EntityTag:
-        """Rebuild from UTF-8 stored by :meth:`to_canonical`.
+        """Rebuild from text stored by :meth:`to_canonical`.
 
-        Expects quoted RFC ``entity-tag`` text for values written by current pyhaul.
-        Leading / trailing ASCII OWS is stripped once (surrounding the whole blob).
-        Legacy control files may hold bare tokens (no quotes); those still parse when
-        they satisfy the same rules as :meth:`parse_header_value`.
+        Follows the same rules as :meth:`parse_header_value`.
         """
         stripped = value.strip()
         if not stripped:
@@ -251,8 +214,18 @@ class EntityTag:
 
     @property
     def usable_for_byte_range_precondition(self) -> bool:
-        """Strong, non-wildcard tag suitable for ``If-Range`` / strict 206 equality."""
-        return bool(self) and not self.is_weak and not self.is_wildcard
+        """True if ``If-Range`` can carry this tag exactly as the server sent it.
+
+        Requires a strong tag that was quoted and is valid ASCII. Unquoted tags
+        are invalid in ``If-Range``, and HTTP clients disagree on how to encode
+        non-ASCII ones.
+        """
+        return not self._is_unquoted and _VALID_ASCII_STRONG_TAG.fullmatch(self.to_http_field_value()) is not None
+
+    @property
+    def _is_unquoted(self) -> bool:
+        """True if the server sent this tag without quotes."""
+        return bool(self.opaque_tag) and self.raw_value.strip().endswith(self.opaque_tag or "")
 
     # --- Serialization ---
 
@@ -262,17 +235,18 @@ class EntityTag:
             return ""
         if self.is_wildcard:
             return "*"
-        esc = _escape_opaque_for_dquotes(self.opaque_tag)
         if self.is_weak:
-            return f'W/"{esc}"'
-        return f'"{esc}"'
+            return f'W/"{self.opaque_tag}"'
+        return f'"{self.opaque_tag}"'
 
     def to_canonical(self) -> str:
-        r"""RFC 9110 ``entity-tag`` text for ``.part.ctrl`` TLV UTF-8 (or ``""`` when absent).
+        """Text for the ``.part.ctrl`` ETag field (or ``""`` when absent).
 
-        Uses the same quoting as :meth:`to_http_field_value` so the opaque is always
-        framed by ``quoted-string`` rules (escaping ``\`` and ``"`` inside the opaque).
+        Same as :meth:`to_http_field_value`, but without quotes if the server
+        sent none, so that :meth:`from_canonical` restores that fact.
         """
+        if self._is_unquoted:
+            return f"W/{self.opaque_tag}" if self.is_weak else str(self.opaque_tag)
         return self.to_http_field_value()
 
 
