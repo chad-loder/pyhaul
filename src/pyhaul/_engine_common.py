@@ -406,6 +406,7 @@ def _plan_206(
             hb.update(tail)
 
     state.block_size = prep.block_size
+    state.valid_length = prep.cursor
     state.hashes = hb.completed_hashes.copy()
     state.reported_length = new_rl
 

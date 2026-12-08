@@ -182,7 +182,8 @@ class HaulState:
     the server, derived from the ``Content-Range`` (complete-length) or
     ``Content-Length`` headers.  It may be ``None`` if the server omits
     the total, and may not match the final on-disk size if the server
-    misbehaves.  (Useful for progress UIs.)
+    misbehaves.  It can change between attempts if the resource changed.
+    (Useful for progress UIs.)
     """
 
     is_complete: bool = False
