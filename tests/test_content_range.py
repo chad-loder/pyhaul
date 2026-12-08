@@ -91,13 +91,20 @@ REJECT_CASES: list[tuple[str, str]] = [
     ("bytes 0-*/1000", ""),
     # Boolean-ish
     ("true", ""),
+    # Non-ASCII digits
+    ("bytes 0-3/٤", ""),
+    # Numbers too large for a file size
+    (f"bytes 0-3/{'9' * 19}", ""),
+    (f"bytes */{'9' * 19}", ""),
+    (f"bytes 0-{'9' * 19}/*", ""),
+    (f"bytes 0-3/{'9' * 5000}", ""),
 ]
 
 
 @pytest.mark.parametrize(
     ("raw", "_reason"),
     REJECT_CASES,
-    ids=[c[0] if c[0].strip() else repr(c[0]) for c in REJECT_CASES],
+    ids=[c[0][:40] if c[0].strip() else repr(c[0]) for c in REJECT_CASES],
 )
 def test_reject(raw: str, _reason: str) -> None:
     with pytest.raises(ContentRangeParseError):

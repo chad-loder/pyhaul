@@ -1,6 +1,9 @@
-"""Lenient Content-Range header parser.
+"""Lenient Content-Range and Content-Length header parsers.
 
-Accepts the canonical form and common server deviations (``bytes=`` instead
+Numbers have at most 18 digits, so they fit the checkpoint's 64-bit fields and
+the operating system's file offsets.
+
+The Content-Range parser accepts the canonical form and common server deviations (``bytes=`` instead
 of ``bytes ``, omitted unit token, benign OWS).  Rejects when interpretation
 would require guessing.  Bias: false reject over false accept.
 """
@@ -15,9 +18,24 @@ from pyhaul._types import ContentRangeError
 # Re-export under a parser-specific name so callers can catch precisely.
 ContentRangeParseError = ContentRangeError
 
-_SATISFIED_RE = re.compile(r"^\s*(?:bytes\s*[= ]?\s*)?(\d+)\s*-\s*(\d+)\s*/\s*(\d+|\*)\s*$")
+_NUMBER = r"[0-9]{1,18}"
 
-_UNSATISFIED_RE = re.compile(r"^\s*(?:bytes\s*[= ]?\s*)?\*\s*/\s*(\d+)\s*$")
+_SATISFIED_RE = re.compile(rf"^\s*(?:bytes\s*[= ]?\s*)?({_NUMBER})\s*-\s*({_NUMBER})\s*/\s*({_NUMBER}|\*)\s*$")
+
+_UNSATISFIED_RE = re.compile(rf"^\s*(?:bytes\s*[= ]?\s*)?\*\s*/\s*({_NUMBER})\s*$")
+
+
+def parse_content_length(raw: str | None) -> int | None:
+    """Parse a Content-Length header value; ``None`` if absent or invalid.
+
+    Some misbehaving proxies emit comma-separated duplicate lengths. Those
+    are accepted if they agree.
+    """
+    tokens = {t.strip() for t in (raw or "").split(",") if t.strip()}
+    if len(tokens) != 1:
+        return None
+    token = tokens.pop()
+    return int(token) if re.fullmatch(_NUMBER, token) else None
 
 
 @dataclass(frozen=True, slots=True)

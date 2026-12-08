@@ -8,26 +8,13 @@ from http import HTTPStatus
 from typing import cast
 
 from pyhaul._types import EMPTY_ETAG, ContentRangeError, ETag, ProbeResult, UnexpectedStatusError, parse_etag, parse_url
-from pyhaul.content_range import parse_content_range
+from pyhaul.content_range import parse_content_length, parse_content_range
 from pyhaul.headers import DEFAULT_HEADERS, merge_headers
 from pyhaul.transport._headers import TransportHeaders
 from pyhaul.transport.protocols import AsyncTransportResponse, TransportResponse
 from pyhaul.transport.types import TransportRequestOptions
 
 _DEFAULT_CHUNK = 1 << 16
-
-
-def _parse_content_length(raw: str | None) -> int | None:
-    """Parse ``Content-Length`` (same rules as :mod:`pyhaul._engine_common`)."""
-    if raw is None:
-        return None
-    s = raw.strip()
-    tokens = [t.strip() for t in s.split(",") if t.strip()]
-    if not tokens or any(not t.isdigit() for t in tokens):
-        return None
-    if len(set(tokens)) > 1:
-        return None
-    return int(tokens[0])
 
 
 def _accept_ranges_bytes(headers: TransportHeaders) -> bool:
@@ -41,7 +28,7 @@ def _length_discovery_present(headers: TransportHeaders) -> bool:
     cr = headers.get("Content-Range") or ""
     if cr.strip():
         return True
-    return _parse_content_length(headers.get("Content-Length")) is not None
+    return parse_content_length(headers.get("Content-Length")) is not None
 
 
 def _pypdl_style_metadata_complete(headers: TransportHeaders, *, head_was_2xx: bool) -> bool:
@@ -58,7 +45,7 @@ def _pypdl_style_metadata_complete(headers: TransportHeaders, *, head_was_2xx: b
 def _total_length_from_status(status: int, headers: TransportHeaders) -> int | None:
     """Infer full entity length from *status* and *headers* when possible."""
     if status == HTTPStatus.OK:
-        return _parse_content_length(headers.get("Content-Length"))
+        return parse_content_length(headers.get("Content-Length"))
     if status not in (HTTPStatus.PARTIAL_CONTENT, HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE):
         return None
     cr_raw = headers.get("Content-Range")
@@ -146,16 +133,23 @@ def probe_base_headers(user_headers: Mapping[str, str] | None) -> TransportHeade
     return TransportHeaders.from_mapping(merged)
 
 
+def _is_one_byte(resp: TransportResponse | AsyncTransportResponse) -> bool:
+    """True if the server honored ``Range: bytes=0-0``; otherwise the body may be the whole file."""
+    return parse_content_length(resp.headers.get("Content-Length")) == 1
+
+
 def drain_sync(resp: TransportResponse, *, chunk_size: int = _DEFAULT_CHUNK) -> None:
-    """Consume the full raw body of *resp* (sync)."""
-    for _ in resp.iter_raw_bytes(chunk_size=chunk_size):
-        pass
+    """Read a one-byte body so that the client can reuse the connection (sync)."""
+    if _is_one_byte(resp):
+        for _ in resp.iter_raw_bytes(chunk_size=chunk_size):
+            pass
 
 
 async def drain_async(resp: AsyncTransportResponse, *, chunk_size: int = _DEFAULT_CHUNK) -> None:
-    """Consume the full raw body of *resp* (async)."""
-    async for _ in resp.aiter_raw_bytes(chunk_size=chunk_size):
-        pass
+    """Read a one-byte body so that the client can reuse the connection (async)."""
+    if _is_one_byte(resp):
+        async for _ in resp.aiter_raw_bytes(chunk_size=chunk_size):
+            pass
 
 
 def run_probe_sync(
