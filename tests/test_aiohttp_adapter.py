@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator
+from pathlib import Path
 from typing import cast
 from unittest.mock import MagicMock
 
@@ -11,7 +13,8 @@ import pytest
 pytest.importorskip("aiohttp")
 import aiohttp
 
-from pyhaul._types import Url
+from pyhaul._types import HaulState, PartialHaulError, Url
+from pyhaul.async_engine import haul_async
 from pyhaul.transport.aiohttp_adapter import (
     AiohttpTransportResponse,
     AsyncAiohttpAdapter,
@@ -203,3 +206,41 @@ async def test_aiohttp_raise_for_status_true_must_not_block_416() -> None:
 
     async with adapter.stream_get(url, headers={"Range": "bytes=0-"}) as resp:
         assert resp.status_code == 416
+
+
+@pytest.fixture
+async def slow_server() -> AsyncIterator[str]:
+    """Serve ``/body``, which stalls after one byte, and ``/headers``, which never answers."""
+
+    async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        request = await reader.readuntil(b"\r\n\r\n")
+        if b"/body" in request:
+            writer.write(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nx")
+        await reader.read()  # returns once the client hangs up
+        writer.close()
+
+    server = await asyncio.start_server(handle, "127.0.0.1", 0)
+    async with server:
+        yield f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}"
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("path", ["/headers", "/body"])
+async def test_total_timeout_allows_a_retry(slow_server: str, path: str, tmp_path: Path) -> None:
+    """aiohttp raises a plain ``TimeoutError``, not a ``ClientError``, when ``total`` runs out."""
+    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=0.2)) as session:
+        with pytest.raises(PartialHaulError):
+            await haul_async(slow_server + path, session, dest=tmp_path / "f")
+
+
+@pytest.mark.anyio
+async def test_callers_own_timeouts_pass_through(slow_server: str, tmp_path: Path) -> None:
+    def fail(state: HaulState) -> None:
+        raise TimeoutError("from the callback")
+
+    async with aiohttp.ClientSession() as session:
+        with pytest.raises(TimeoutError, match="from the callback"):
+            await haul_async(slow_server + "/body", session, dest=tmp_path / "a", on_progress=fail)
+        with pytest.raises(TimeoutError):
+            async with asyncio.timeout(0.2):
+                await haul_async(slow_server + "/body", session, dest=tmp_path / "b")
