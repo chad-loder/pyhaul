@@ -24,7 +24,7 @@ import functools
 import inspect
 import logging
 import os
-from collections.abc import Callable, Mapping
+from collections.abc import AsyncGenerator, Callable, Mapping
 from http import HTTPStatus
 from pathlib import Path
 
@@ -40,7 +40,6 @@ from pyhaul._engine_common import (
     open_part_file,
     prepare_haul,
     reject_excess,
-    save_checkpoint,
     write_all,
 )
 from pyhaul._session_dispatch import coerce_async_session
@@ -56,21 +55,8 @@ from pyhaul.transport.protocols import AsyncTransportSession
 logger = logging.getLogger(__name__)
 
 
-def _sync_flush(fd: int, plan: StreamPlan, prep: PrepareHaul) -> None:
-    """Flush data to disk and persist checkpoint (runs in executor thread)."""
-    datasync(fd)
-    save_checkpoint(prep.ctrl_path, plan, prep)
-
-
 def _datasync_and_close(fd: int) -> None:
-    """Final fdatasync then close fd, atomically inside the executor.
-
-    Bundling the datasync and close into a single executor function
-    eliminates the cancellation race where the event-loop thread closes
-    *fd* while an in-flight ``datasync(fd)`` is still running in a worker
-    thread (which surfaces as ``OSError: [Errno 9] Bad file descriptor``).
-    Both syscalls now run serially on the same thread.
-    """
+    """Sync and close *fd* once the stream has ended normally."""
     try:
         datasync(fd)
     finally:
@@ -79,13 +65,7 @@ def _datasync_and_close(fd: int) -> None:
 
 
 def _flush_dirty_and_close(fd: int, plan: StreamPlan, prep: PrepareHaul) -> None:
-    """Best-effort dirty flush + checkpoint, then close fd.
-
-    Used on the ``TransportError`` path.  Same atomicity story as
-    :func:`_datasync_and_close`: every operation that touches *fd* runs
-    on the executor thread, so no event-loop-side close can race with
-    this work.
-    """
+    """Save the bytes written so far if the disk allows it, then close *fd*."""
     try:
         with contextlib.suppress(OSError):
             flush_dirty(fd, plan, prep)
@@ -112,12 +92,15 @@ async def _in_thread[*Ts, T](
         try:
             await asyncio.wait([future])
         except asyncio.CancelledError as exc:
-            canceled = exc
+            canceled = exc.with_traceback(None)  # asyncio.wait's frame can refer to this task
     if canceled is None:
         return future.result()
     if future.exception() is None and undo is not None:
         undo(future.result())
-    raise canceled
+    try:
+        raise canceled
+    finally:
+        del canceled  # its traceback refers to this frame: a reference cycle
 
 
 async def _maybe_await_progress(cb: AsyncProgressCallback, state: HaulState) -> None:
@@ -194,15 +177,11 @@ async def haul_async(  # noqa: C901, PLR0912, PLR0915 — stream loop + transpor
                 "Beginning response body stream",
                 extra={"pyhaul_part_path": str(prep.part_path)},
             )
+            chunks = resp.aiter_raw_bytes(chunk_size=chunk_size)
             fd = await _in_thread(open_part_file, plan, prep.part_path, undo=os.close)
-            # Once True, the executor finalizer owns *fd* and is solely
-            # responsible for closing it.  ``finally`` below may call
-            # ``_flush_dirty_and_close`` if the stream exits without a finisher—
-            # preventing a cancellation race where the loop thread closes *fd*
-            # while ``datasync(fd)`` is still running (EBADF).
-            fd_finalized_by_executor = False
+            stream_ended = False
             try:
-                async for chunk in resp.aiter_raw_bytes(chunk_size=chunk_size):
+                async for chunk in chunks:
                     reject_excess(chunk, plan, prep, state)
                     write_all(fd, chunk)
                     n = memoryview(chunk).nbytes
@@ -214,29 +193,26 @@ async def haul_async(  # noqa: C901, PLR0912, PLR0915 — stream loop + transpor
                     state.hashes = plan.hb.completed_hashes.copy()
 
                     if plan.bytes_since_flush >= flush_every:
-                        await _in_thread(_sync_flush, fd, plan, prep)
-                        plan.bytes_since_flush = 0
+                        await _in_thread(flush_dirty, fd, plan, prep)
 
                     if on_progress is not None:
                         await _maybe_await_progress(on_progress, state)
+                stream_ended = True
             except TransportError as exc:
-                fd_finalized_by_executor = True
-                await _in_thread(_flush_dirty_and_close, fd, plan, prep)
                 raise PartialHaulError("connection lost during stream") from exc
-            except asyncio.CancelledError:
-                # Persist bytes written since the last periodic flush so cancel-resume
-                # matches abrupt-exit checkpoint semantics.
-                fd_finalized_by_executor = True
-                await _in_thread(_flush_dirty_and_close, fd, plan, prep)
-                raise
-            else:
-                # Normal stream end: final datasync + close on the executor thread.
-                fd_finalized_by_executor = True
-                await _in_thread(_datasync_and_close, fd)
             finally:
-                if not fd_finalized_by_executor:
-                    await _in_thread(_flush_dirty_and_close, fd, plan, prep)
-                    fd_finalized_by_executor = True
+                # Every exit closes *fd* here, exactly once.  Any early one,
+                # cancellation included, first saves the bytes written so far.
+                try:
+                    if stream_ended:
+                        await _in_thread(_datasync_and_close, fd)
+                    else:
+                        await _in_thread(_flush_dirty_and_close, fd, plan, prep)
+                finally:
+                    if isinstance(chunks, AsyncGenerator):
+                        # An error here must not replace the one being raised.
+                        with contextlib.suppress(TransportError):
+                            await chunks.aclose()
 
             return await _in_thread(after_stream, plan, prep, state)
     except TransportConnectionError as ce:
