@@ -325,6 +325,32 @@ jobs:
       - name: pytest
         run: .venv/bin/pytest
 
+  # niquests installs urllib3-future, which replaces the urllib3 package, so the
+  # other test jobs never run requests or urllib3 on urllib3 itself.
+  test-urllib3:
+    name: Test (ubuntu / Python 3.12 / urllib3 without niquests)
+    needs: [plan, lint]
+    if: needs.plan.outputs.run-tests == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up uv
+        uses: $/.github/actions/setup-uv-pinned
+        with:
+          python-version: "3.12"
+          enable-cache: "true"
+          save-cache: ${{ env.UV_CACHE_SAVE }}
+      - name: Install requests and urllib3 only
+        run: uv sync --locked --no-default-groups --group test-tools --extra requests --extra urllib3
+      - name: Check that urllib3 is not replaced
+        run: .venv/bin/python -c "import importlib.util, sys; sys.exit(importlib.util.find_spec('urllib3_future') is not None)"
+      - name: pytest
+        run: .venv/bin/pytest
+
   install-dev:
     name: Verify extras install
     needs: [build]
@@ -440,11 +466,11 @@ jobs:
   ci-ok:
     name: CI green
     if: always()
-    needs: [lint, build, test-stable, test-floors, install-dev, coverage, meta, scan-gate]
+    needs: [lint, build, test-stable, test-floors, test-urllib3, install-dev, coverage, meta, scan-gate]
     runs-on: ubuntu-latest
     permissions: {}
     steps:
       - uses: re-actors/alls-green@b5b5b37504aa4183270bd3d855c52a67f212be35 # v1.3.0
         with:
-          allowed-skips: test-stable, test-floors, coverage
+          allowed-skips: test-stable, test-floors, test-urllib3, coverage
           jobs: ${{ toJSON(needs) }}
