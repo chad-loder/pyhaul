@@ -2839,6 +2839,8 @@ accepts only synchronous callbacks.</p>
 arrive (the <code>.part</code> and <code>.part.ctrl</code> files remain on disk for
 the next call to resume from).  Transport errors from the
 underlying HTTP library propagate unwrapped.</p>
+<p>Canceling waits for disk work in progress to end, so that a new call
+for the same <em>dest</em> is safe as soon as this one has been canceled.</p>
 
 
     </div>
