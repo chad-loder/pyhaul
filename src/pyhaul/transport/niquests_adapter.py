@@ -158,9 +158,14 @@ class AsyncNiquestsTransportResponse(AsyncTransportResponse):
             self._resp.raise_for_status()
 
     async def aiter_raw_bytes(self, *, chunk_size: int) -> AsyncIterator[bytes]:
-        """Yield raw response body chunks without decoding."""
+        """Yield raw response body data as it arrives, without decoding.
+
+        With a chunk size, niquests waits for a full chunk and loses a partial
+        one if the connection fails.
+        """
+        del chunk_size
         with map_requests_like_transport_errors(_niquests_exceptions):
-            async for chunk in await self._resp.iter_raw(chunk_size=chunk_size):
+            async for chunk in await self._resp.iter_raw(chunk_size=-1):
                 yield chunk
 
 

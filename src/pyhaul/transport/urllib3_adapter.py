@@ -12,7 +12,7 @@ import urllib3
 import urllib3.exceptions as _urllib3_exceptions
 
 from pyhaul._types import Url
-from pyhaul.transport._http_common import find_ssl_error, transport_header_pairs
+from pyhaul.transport._http_common import find_ssl_error, iter_urllib3_body, transport_header_pairs
 from pyhaul.transport.errors import (
     TransportConnectionError,
     TransportError,
@@ -102,7 +102,7 @@ class Urllib3TransportResponse(TransportResponse):
     def iter_raw_bytes(self, *, chunk_size: int) -> Iterator[bytes]:
         """Yield raw response body chunks without decoding."""
         with map_urllib3_transport_errors():
-            yield from self._resp.stream(chunk_size, decode_content=False)
+            yield from iter_urllib3_body(self._resp, chunk_size)
 
     def close(self) -> None:
         """Close the underlying urllib3 response."""

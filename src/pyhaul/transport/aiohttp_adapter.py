@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncGenerator, AsyncIterator, Generator, Mapping
 from contextlib import AbstractAsyncContextManager, asynccontextmanager, contextmanager
-from typing import TypedDict
+from typing import Any, TypedDict
 
 import aiohttp
 import aiohttp.client_exceptions as _aiohttp_errors
@@ -138,9 +138,18 @@ class AiohttpTransportResponse(AsyncTransportResponse):
         """Yield raw response body chunks without decoding."""
         try:
             async with map_aiohttp_transport_errors_async():
-                async for chunk in self._resp.content.iter_chunked(chunk_size):
-                    if chunk:
-                        yield chunk
+                content: Any = self._resp.content
+                try:
+                    async for chunk in content.iter_chunked(chunk_size):
+                        if chunk:
+                            yield chunk
+                except aiohttp.ClientError:
+                    # aiohttp raises before it returns data that it has already received.
+                    # Clearing the error makes that data readable.
+                    content.set_exception(None)
+                    if rest := content.read_nowait():
+                        yield rest
+                    raise
         except TimeoutError as e:
             raise TransportConnectionError(_TOTAL_TIMEOUT) from e
 

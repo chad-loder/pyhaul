@@ -9,7 +9,11 @@ import requests
 import requests.exceptions as _requests_exceptions
 
 from pyhaul._types import Url
-from pyhaul.transport._http_common import request_options_to_requests_like_kwargs, transport_header_pairs
+from pyhaul.transport._http_common import (
+    iter_urllib3_body,
+    request_options_to_requests_like_kwargs,
+    transport_header_pairs,
+)
 from pyhaul.transport._requests_like_error_map import map_requests_like_transport_errors
 from pyhaul.transport.protocols import TransportResponse, TransportSession
 from pyhaul.transport.types import TransportHeaders, TransportRequestOptions
@@ -55,7 +59,7 @@ class RequestsTransportResponse(TransportResponse):
     def iter_raw_bytes(self, *, chunk_size: int) -> Iterator[bytes]:
         """Yield raw response body chunks without decoding."""
         with map_requests_like_transport_errors(_requests_exceptions):
-            yield from self._resp.raw.stream(chunk_size, decode_content=False)
+            yield from iter_urllib3_body(self._resp.raw, chunk_size)
 
 
 class RequestsAdapter:

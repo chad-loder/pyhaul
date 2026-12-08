@@ -351,8 +351,10 @@ client = httpx.Client(
 
 - **Not thread-safe.** If you need concurrent sync downloads, create one
   `requests.Session` per thread or use `niquests.Session` instead.
-- pyhaul reads raw bytes via `response.raw.stream(chunk_size, decode_content=False)`
-  to avoid decompression interference with range requests.
+- pyhaul reads raw bytes from `response.raw` with `decode_content=False` to avoid
+  decompression interference with range requests.
+- Use urllib3 2.2 or later. With older versions, a download can get stuck if every
+  connection fails within the first `chunk_size` bytes (64 KiB by default).
 
 ### niquests
 
@@ -391,7 +393,8 @@ client = httpx.Client(
 
 - Sync only. Pass a `urllib3.PoolManager` (or `urllib3.ProxyManager` for proxied
   requests).
-- The adapter streams raw bytes via the response's `stream()` method.
+- The adapter reads raw bytes with the response's `read1()` and `stream()` methods.
+- Use urllib3 2.2 or later, for the same reason as with [requests](#requests).
 
 ## Error handling
 

@@ -116,9 +116,14 @@ class HttpxTransportResponse(TransportResponse):
             self._resp.raise_for_status()
 
     def iter_raw_bytes(self, *, chunk_size: int) -> Iterator[bytes]:
-        """Yield raw response body chunks without decoding."""
+        """Yield raw response body data as it arrives, without decoding.
+
+        With a chunk size, httpx waits for a full chunk and loses a partial
+        one if the connection fails.
+        """
+        del chunk_size
         with map_httpx_transport_errors():
-            yield from self._resp.iter_raw(chunk_size=chunk_size)
+            yield from self._resp.iter_raw()
 
 
 class HttpxAdapter:
@@ -203,9 +208,10 @@ class AsyncHttpxTransportResponse(AsyncTransportResponse):
             self._resp.raise_for_status()
 
     async def aiter_raw_bytes(self, *, chunk_size: int) -> AsyncIterator[bytes]:
-        """Yield raw response body chunks without decoding."""
+        """Async version of :meth:`HttpxTransportResponse.iter_raw_bytes`."""
+        del chunk_size
         with map_httpx_transport_errors():
-            async for chunk in self._resp.aiter_raw(chunk_size=chunk_size):
+            async for chunk in self._resp.aiter_raw():
                 yield chunk
 
 
