@@ -7,8 +7,9 @@
   "osvVulnerabilityAlerts": true,
   "dependencyDashboardOSVVulnerabilitySummary": "unresolved",
   "vulnerabilityAlerts": {
+    "description": "Overrides minimumReleaseAge in every package rule, so this is the longest cooldown any rule sets",
     "labels": ["security"],
-    "minimumReleaseAge": null
+    "minimumReleaseAge": "14 days"
   },
   "pre-commit": {
     "enabled": true
@@ -45,6 +46,16 @@
   "prConcurrentLimit": 3,
   "packageRules": [
     {
+      "description": ".python-version pins the oldest supported Python, not the newest",
+      "matchManagers": ["pyenv"],
+      "enabled": false
+    },
+    {
+      "description": "7-day cooldown for all dependency managers; stays above the 14-day rules because later rules win",
+      "matchManagers": ["pep621", "pre-commit", "github-actions", "custom.regex"],
+      "minimumReleaseAge": "7 days"
+    },
+    {
       "description": "Build backend that produces release artifacts: privileged cooldown, manual review",
       "matchManagers": ["pep621"],
       "matchDepTypes": ["build-system.requires"],
@@ -58,16 +69,6 @@
       "minimumReleaseAge": "14 days",
       "automerge": false,
       "labels": ["security", "privileged-action"]
-    },
-    {
-      "description": ".python-version pins the oldest supported Python, not the newest",
-      "matchManagers": ["pyenv"],
-      "enabled": false
-    },
-    {
-      "description": "7-day cooldown for all dependency managers",
-      "matchManagers": ["pep621", "pre-commit", "github-actions", "custom.regex"],
-      "minimumReleaseAge": "7 days"
     },
     {
       "description": "PEP 735: bump >= for maintainer tooling",
