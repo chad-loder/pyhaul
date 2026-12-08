@@ -355,7 +355,10 @@ When the server returns a non-download status (anything other than 200, 206, or
 416), pyhaul raises [`UnexpectedStatusError`][pyhaul._types.UnexpectedStatusError]
 with structured metadata — `status_code`, `headers`,
 `is_transient` / `is_server_error`, and parsed `retry_after_seconds` — so you can branch on status codes and honor
-`Retry-After` (delay seconds or HTTP-date) without manual parsing:
+`Retry-After` (delay seconds or HTTP-date) without manual parsing.
+
+`retry_after_seconds` comes straight from the server, and pyhaul doesn't limit it: it can be hours or days.
+These examples treat anything over an hour (3600 seconds) as a permanent error. Choose a limit that suits your program:
 
 === "httpx"
 
@@ -372,11 +375,10 @@ with structured metadata — `status_code`, `headers`,
             except PartialHaulError:
                 time.sleep(min(2**attempt, 30))
             except UnexpectedStatusError as exc:
-                if exc.is_transient:
-                    wait = exc.retry_after_seconds if exc.retry_after_seconds is not None else min(2**attempt, 60)
-                    time.sleep(wait)
-                else:
-                    raise  # 404, 403, etc. — not retryable
+                wait = exc.retry_after_seconds if exc.retry_after_seconds is not None else min(2**attempt, 60)
+                if not exc.is_transient or wait > 3600:
+                    raise  # 404, 403, etc., or the server asks for over an hour
+                time.sleep(wait)
     ```
 
 === "aiohttp"
@@ -396,11 +398,10 @@ with structured metadata — `status_code`, `headers`,
                 except PartialHaulError:
                     await asyncio.sleep(min(2**attempt, 30))
                 except UnexpectedStatusError as exc:
-                    if exc.is_transient:
-                        wait = exc.retry_after_seconds if exc.retry_after_seconds is not None else min(2**attempt, 60)
-                        await asyncio.sleep(wait)
-                    else:
-                        raise  # 404, 403, etc. — not retryable
+                    wait = exc.retry_after_seconds if exc.retry_after_seconds is not None else min(2**attempt, 60)
+                    if not exc.is_transient or wait > 3600:
+                        raise  # 404, 403, etc., or the server asks for over an hour
+                    await asyncio.sleep(wait)
 
 
     asyncio.run(main())
@@ -421,11 +422,10 @@ with structured metadata — `status_code`, `headers`,
             except PartialHaulError:
                 time.sleep(min(2**attempt, 30))
             except UnexpectedStatusError as exc:
-                if exc.is_transient:
-                    wait = exc.retry_after_seconds if exc.retry_after_seconds is not None else min(2**attempt, 60)
-                    time.sleep(wait)
-                else:
-                    raise  # 404, 403, etc. — not retryable
+                wait = exc.retry_after_seconds if exc.retry_after_seconds is not None else min(2**attempt, 60)
+                if not exc.is_transient or wait > 3600:
+                    raise  # 404, 403, etc., or the server asks for over an hour
+                time.sleep(wait)
     ```
 
 === "niquests"
@@ -443,11 +443,10 @@ with structured metadata — `status_code`, `headers`,
             except PartialHaulError:
                 time.sleep(min(2**attempt, 30))
             except UnexpectedStatusError as exc:
-                if exc.is_transient:
-                    wait = exc.retry_after_seconds if exc.retry_after_seconds is not None else min(2**attempt, 60)
-                    time.sleep(wait)
-                else:
-                    raise  # 404, 403, etc. — not retryable
+                wait = exc.retry_after_seconds if exc.retry_after_seconds is not None else min(2**attempt, 60)
+                if not exc.is_transient or wait > 3600:
+                    raise  # 404, 403, etc., or the server asks for over an hour
+                time.sleep(wait)
     ```
 
 === "urllib3"
@@ -465,11 +464,10 @@ with structured metadata — `status_code`, `headers`,
         except PartialHaulError:
             time.sleep(min(2**attempt, 30))
         except UnexpectedStatusError as exc:
-            if exc.is_transient:
-                wait = exc.retry_after_seconds if exc.retry_after_seconds is not None else min(2**attempt, 60)
-                time.sleep(wait)
-            else:
-                raise  # 404, 403, etc. — not retryable
+            wait = exc.retry_after_seconds if exc.retry_after_seconds is not None else min(2**attempt, 60)
+            if not exc.is_transient or wait > 3600:
+                raise  # 404, 403, etc., or the server asks for over an hour
+            time.sleep(wait)
     pool.clear()
     ```
 
@@ -490,11 +488,10 @@ with structured metadata — `status_code`, `headers`,
                 except PartialHaulError:
                     await asyncio.sleep(min(2**attempt, 30))
                 except UnexpectedStatusError as exc:
-                    if exc.is_transient:
-                        wait = exc.retry_after_seconds if exc.retry_after_seconds is not None else min(2**attempt, 60)
-                        await asyncio.sleep(wait)
-                    else:
-                        raise  # 404, 403, etc. — not retryable
+                    wait = exc.retry_after_seconds if exc.retry_after_seconds is not None else min(2**attempt, 60)
+                    if not exc.is_transient or wait > 3600:
+                        raise  # 404, 403, etc., or the server asks for over an hour
+                    await asyncio.sleep(wait)
 
 
     asyncio.run(main())

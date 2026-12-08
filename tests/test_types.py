@@ -227,6 +227,23 @@ class TestRetryAfterParsing:
     def test_large_delay_integer_passes_through(self) -> None:
         assert _retry_after_raw_to_seconds("999999", now=lambda: 0.0) == 999999.0
 
+    @pytest.mark.parametrize("digits", [400, 5000])
+    def test_delay_too_large_for_a_float_is_infinite(self, digits: int) -> None:
+        assert _retry_after_raw_to_seconds("9" * digits, now=lambda: 0.0) == float("inf")
+
+    @pytest.mark.parametrize(
+        "raw",
+        [
+            "\xb2",
+            "1\xb220",
+            "Mon, 07 Dec 2026 0:00:00333333333333 GMT",
+            "Mon, 07 Dec 2026 09:0555555555555555555555:00 GMT",
+            "1 Jan 2026 00:00:00 +3333333333333359",
+        ],
+    )
+    def test_malformed_value_is_none(self, raw: str) -> None:
+        assert _retry_after_raw_to_seconds(raw, now=lambda: 0.0) is None
+
     def test_large_http_date_passes_through(self) -> None:
         fixed_ts = 1_700_000_000.0
         delta_sec = 999_999.0
