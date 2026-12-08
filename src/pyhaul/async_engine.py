@@ -6,8 +6,8 @@ chunk iterator differ (``async with`` / ``async for``).
 
 Blocking disk preparation (:func:`~pyhaul._engine_common.prepare_haul`),
 opening/preallocating the ``.part`` file (:func:`~pyhaul._engine_common.open_part_file`),
-HTTP ``416`` completion handling (including tree-hash of large ``.part`` files via
-:func:`~pyhaul._engine_common.handle_response`), post-download finalization
+hashing saved bytes on a resume or an HTTP ``416``
+(:func:`~pyhaul._engine_common.handle_response`), post-download finalization
 (:func:`~pyhaul._engine_common.after_stream` — stat / truncate / rename / unlink),
 and ``fdatasync`` / checkpoint writes (including the best-effort dirty flush and
 close on ``TransportError``, ``asyncio.CancelledError``, or other abnormal exits in ``flush_dirty_and_close``)
@@ -142,8 +142,8 @@ async def haul_async(  # noqa: C901, PLR0912, PLR0915 — stream loop + transpor
 
     try:
         async with transport.stream_get(prep.parsed_url, headers=final_headers) as resp:
-            # 416 → _on_416 may SHA-hash multi-GB .part files before finalize — offload.
-            if resp.status_code == HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE:
+            # A 416 can hash the whole .part file, and resuming hashes up to one block of it.
+            if prep.cursor > 0 or resp.status_code == HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE:
                 action = await _in_thread(handle_response, resp.status_code, resp.headers, prep, state)
             else:
                 action = handle_response(resp.status_code, resp.headers, prep, state)
