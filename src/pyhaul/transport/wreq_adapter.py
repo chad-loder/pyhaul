@@ -75,6 +75,7 @@ def headers_from_wreq_response(resp: wreq.Response | wreq.blocking.Response) -> 
 _TLS_ERRORS = (_wreq_errors.TlsError,)
 # BodyError is a mid-body read failure, including a read timeout on 0.13+.
 # DecodingError is a framing or truncation failure: decompression is off.
+# RequestError is a connection closed before the response, or a malformed response.
 _CONN_ERRORS = (
     _wreq_errors.ConnectionError,
     _wreq_errors.ProxyConnectionError,
@@ -82,15 +83,13 @@ _CONN_ERRORS = (
     _wreq_errors.TimeoutError,
     _wreq_errors.BodyError,
     _wreq_errors.DecodingError,
+    _wreq_errors.RequestError,
 )
 _HTTP_ERRORS = (_wreq_errors.StatusError,)
 _UNSUPPORTED_ERRORS = (_wreq_errors.BuilderError,)
 _HTTP_ERROR_MIN = 400
 _HTTP_ERROR_MAX = 600
-_OTHER_MAPPED_ERRORS = (
-    _wreq_errors.RequestError,
-    _wreq_errors.RedirectError,
-)
+_OTHER_MAPPED_ERRORS = (_wreq_errors.RedirectError,)
 _MAPPED_ERRORS = _TLS_ERRORS + _CONN_ERRORS + _HTTP_ERRORS + _UNSUPPORTED_ERRORS + _OTHER_MAPPED_ERRORS
 
 
