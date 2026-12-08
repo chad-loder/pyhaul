@@ -73,6 +73,10 @@ def headers_from_wreq_response(resp: wreq.Response | wreq.blocking.Response) -> 
 # TimeoutError, BodyError, DecodingError, StatusError, RequestError,
 # RedirectError, BuilderError, UpgradeError, WebSocketError, RustPanic).
 _TLS_ERRORS = (_wreq_errors.TlsError,)
+# A failed handshake, such as a bad certificate, raises the same ConnectionError as a
+# lost connection, and only the text differs. The text includes the URL, which can't
+# contain these spaces. If wreq changes the wording, the error becomes retryable.
+_FAILED_HANDSHAKE = "Error { code: SSL (1)"
 # BodyError is a mid-body read failure, including a read timeout on 0.13+.
 # DecodingError is a framing or truncation failure: decompression is off.
 # RequestError is a connection closed before the response, or a malformed response.
@@ -102,7 +106,9 @@ def _translate_error(exc: Exception) -> TransportError:
     if isinstance(exc, _HTTP_ERRORS):
         status_code = getattr(exc, "status", None) or getattr(exc, "status_code", None)
         return TransportHTTPError(str(exc), status_code=status_code)
-    if isinstance(exc, _TLS_ERRORS):
+    if isinstance(exc, _TLS_ERRORS) or (
+        isinstance(exc, _wreq_errors.ConnectionError) and _FAILED_HANDSHAKE in str(exc)
+    ):
         return TransportTLSError(str(exc))
     if isinstance(exc, _CONN_ERRORS):
         return TransportConnectionError(str(exc))

@@ -25,6 +25,9 @@ at an awkward moment.
 - `probe()` and `probe_async()` raise the HTTP library's own errors instead of `TransportError`, and
   `UnexpectedStatusError` for anything other than a file
   ([#128](https://github.com/chad-loder/pyhaul/pull/128))
+- **httpx, urllib3, wreq**: A failed TLS handshake, such as a bad certificate, raises the library's
+  own error instead of `PartialHaulError`, so retry loops no longer repeat it
+  ([#148](https://github.com/chad-loder/pyhaul/issues/148))
 - Canceling `haul_async()` waits for the disk step in progress
   ([#132](https://github.com/chad-loder/pyhaul/pull/132))
 
@@ -64,6 +67,10 @@ at an awkward moment.
   ([#119](https://github.com/chad-loder/pyhaul/pull/119))
 - Finish short disk writes, so a nearly full disk can't leave a gap in the file
   ([#138](https://github.com/chad-loder/pyhaul/pull/138))
+
+- **requests, niquests, urllib3**: Raise `PartialHaulError`, which allows a retry, when the
+  connection is lost during the TLS handshake
+  ([#148](https://github.com/chad-loder/pyhaul/issues/148))
 
 #### Threads, async and Windows
 

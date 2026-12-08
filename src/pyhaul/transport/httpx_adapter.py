@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ssl
 from collections.abc import AsyncGenerator, AsyncIterator, Generator, Iterator, Mapping
 from contextlib import asynccontextmanager, contextmanager
 from typing import TypedDict
@@ -9,11 +10,12 @@ from typing import TypedDict
 import httpx
 
 from pyhaul._types import Url
-from pyhaul.transport._http_common import transport_header_pairs
+from pyhaul.transport._http_common import find_ssl_error, transport_header_pairs
 from pyhaul.transport.errors import (
     TransportConnectionError,
     TransportError,
     TransportHTTPError,
+    TransportTLSError,
     TransportUnsupportedError,
 )
 from pyhaul.transport.protocols import (
@@ -45,19 +47,19 @@ def map_httpx_transport_errors() -> Generator[None]:
         raise TransportUnsupportedError(str(e)) from e
     except httpx.LocalProtocolError as e:
         raise TransportError(f"local HTTP protocol error: {e}") from e
-    except httpx.RemoteProtocolError as e:
-        raise TransportConnectionError(str(e)) from e
+    except httpx.ConnectError as e:
+        error = find_ssl_error(e)
+        if error is None or isinstance(error, ssl.SSLEOFError):
+            raise TransportConnectionError(str(e)) from e
+        raise TransportTLSError(str(e)) from e
     except (
-        httpx.ConnectError,
         httpx.ReadError,
         httpx.WriteError,
         httpx.CloseError,
         httpx.ProxyError,
+        httpx.TimeoutException,
+        httpx.ProtocolError,
     ) as e:
-        raise TransportConnectionError(str(e)) from e
-    except httpx.TimeoutException as e:
-        raise TransportConnectionError(str(e)) from e
-    except httpx.ProtocolError as e:
         raise TransportConnectionError(str(e)) from e
     except httpx.RequestError as e:
         raise TransportError(str(e)) from e

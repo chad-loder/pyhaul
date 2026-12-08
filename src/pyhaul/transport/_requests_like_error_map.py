@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import ssl
 from collections.abc import Generator
 from contextlib import contextmanager
 from types import ModuleType
 from typing import Any
 
+from pyhaul.transport._http_common import find_ssl_error
 from pyhaul.transport.errors import (
     TransportConnectionError,
     TransportError,
@@ -31,6 +33,8 @@ def map_requests_like_transport_errors(exc: ModuleType) -> Generator[None]:
         status = _response_status_code(e)
         raise TransportHTTPError(str(e), status_code=status) from e
     except exc.SSLError as e:
+        if isinstance(find_ssl_error(e), ssl.SSLEOFError):
+            raise TransportConnectionError(str(e)) from e
         raise TransportTLSError(str(e)) from e
     except exc.RequestException as e:
         raise TransportConnectionError(str(e)) from e

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ssl
 from collections.abc import Generator, Iterator, Mapping
 from contextlib import contextmanager
 from http import HTTPStatus
@@ -11,7 +12,7 @@ import urllib3
 import urllib3.exceptions as _urllib3_exceptions
 
 from pyhaul._types import Url
-from pyhaul.transport._http_common import transport_header_pairs
+from pyhaul.transport._http_common import find_ssl_error, transport_header_pairs
 from pyhaul.transport.errors import (
     TransportConnectionError,
     TransportError,
@@ -38,17 +39,10 @@ def map_urllib3_transport_errors() -> Generator[None]:
         yield
     except TransportError:
         raise
-    except _urllib3_exceptions.SSLError as e:
-        raise TransportTLSError(str(e)) from e
-    except _urllib3_exceptions.ProxyError as e:
-        raise TransportConnectionError(str(e)) from e
-    except _urllib3_exceptions.ConnectTimeoutError as e:
-        raise TransportConnectionError(str(e)) from e
-    except _urllib3_exceptions.ReadTimeoutError as e:
-        raise TransportConnectionError(str(e)) from e
-    except _urllib3_exceptions.IncompleteRead as e:
-        raise TransportConnectionError(str(e)) from e
-    except _urllib3_exceptions.ProtocolError as e:
+    except (_urllib3_exceptions.SSLError, _urllib3_exceptions.MaxRetryError) as e:
+        error = e.reason if isinstance(e, _urllib3_exceptions.MaxRetryError) else e
+        if isinstance(error, _urllib3_exceptions.SSLError) and not isinstance(find_ssl_error(error), ssl.SSLEOFError):
+            raise TransportTLSError(str(e)) from e
         raise TransportConnectionError(str(e)) from e
     except _urllib3_exceptions.DecodeError as e:
         raise TransportError(str(e)) from e
