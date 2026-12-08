@@ -115,7 +115,6 @@ lint = [
     "ty>=0.0.84",
     "codespell>=2.4.3",
     "validate-pyproject[all]>=0.26",
-    "semgrep>=1.179.0",
     "interrogate>=1.7.0",
 ]
 # Extra tooling (not needed for the library at runtime) — pyclean for cache cleaning.

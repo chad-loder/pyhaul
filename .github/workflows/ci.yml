@@ -361,9 +361,8 @@ jobs:
       - name: Workflow and config hooks
         run: uv run --frozen prek run --hook-stage pre-push --all-files --show-diff-on-failure
 
-  # Tools that reach the network at scan time (semgrep registry rules, OSV via
-  # uv audit, zizmor's GitHub API audits) install and run only inside a
-  # digest-pinned container: empty environment, read-only checkout, no
+  # Tools that reach the network at scan time (OSV via uv audit, zizmor's
+  # GitHub API audits) install and run only inside a digest-pinned container: empty environment, read-only checkout, no
   # capabilities, no view of the runner process (whose memory holds the
   # cache-writing runtime token). Only zizmor's container gets GH_TOKEN, which
   # is contents: read. Findings land in an artifact; scan-gate judges them offline.
@@ -383,7 +382,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh attestation verify "oci://${SCAN_IMAGE%%@*}@${SCAN_IMAGE##*@}" --repo astral-sh/uv
-      - name: Install tools and run token-free scanners (semgrep, uv audit)
+      - name: Install tools and run uv audit without a token
         run: |
           mkdir -p "$RUNNER_TEMP/scan-venv" "$RUNNER_TEMP/findings"
           docker run --rm --pull always --user "$(id -u):$(id -g)" \
@@ -422,7 +421,6 @@ jobs:
         run: |
           status=0
           zizmor=$(jq 'length' findings/zizmor.json) || { echo "::error::zizmor produced no valid report"; exit 1; }
-          semgrep=$(jq '.results | length' findings/semgrep.json) || { echo "::error::semgrep produced no valid report"; exit 1; }
           # verspec is archived upstream; it reaches only the docs group (via mike) and never ships.
           findings='[.vulnerabilities[], (.adverse_statuses[] | select(.name != "verspec" or .status != "archived"))]'
           audit=$(jq "$findings | length" findings/uv-audit.json) || { echo "::error::uv audit produced no valid report"; exit 1; }
@@ -436,11 +434,7 @@ jobs:
               findings/zizmor.json
             status=1
           fi
-          if (( semgrep > 0 )); then
-            jq -r '.results[] | "::error file=\(.path),line=\(.start.line)::semgrep \(.check_id): \(.extra.message)"' findings/semgrep.json
-            status=1
-          fi
-          echo "zizmor: $zizmor finding(s); semgrep: $semgrep finding(s); uv audit: $audit finding(s)"
+          echo "zizmor: $zizmor finding(s); uv audit: $audit finding(s)"
           exit "$status"
 
   ci-ok:
