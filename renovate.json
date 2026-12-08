@@ -7,8 +7,9 @@
   "osvVulnerabilityAlerts": true,
   "dependencyDashboardOSVVulnerabilitySummary": "unresolved",
   "vulnerabilityAlerts": {
+    "description": "Overrides minimumReleaseAge in every package rule, so this is the longest cooldown any rule sets",
     "labels": ["security"],
-    "minimumReleaseAge": null
+    "minimumReleaseAge": "14 days"
   },
   "pre-commit": {
     "enabled": true
@@ -36,6 +37,14 @@
       "customType": "regex",
       "managerFilePatterns": ["/^\\.github/(workflows|actions)/.+\\.ya?ml$/"],
       "matchStrings": ["\"(?<currentValue>[^\"]+)\" # renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)"]
+    },
+    {
+      "description": "Renovate image, looked up on Docker Hub because GHCR has no release dates for the cooldown; both registries serve the same digest",
+      "customType": "regex",
+      "managerFilePatterns": ["/^\\.github/workflows/renovate\\.yml$/"],
+      "matchStrings": ["renovate-version: (?<currentValue>[0-9.]+)@(?<currentDigest>sha256:[a-f0-9]{64})"],
+      "depNameTemplate": "renovate/renovate",
+      "datasourceTemplate": "docker"
     }
   ],
   "schedule": ["* 0-4 * * 1"],
@@ -44,6 +53,16 @@
   "internalChecksFilter": "strict",
   "prConcurrentLimit": 3,
   "packageRules": [
+    {
+      "description": ".python-version pins the oldest supported Python, not the newest",
+      "matchManagers": ["pyenv"],
+      "enabled": false
+    },
+    {
+      "description": "7-day cooldown for all dependency managers; stays above the 14-day rules because later rules win",
+      "matchManagers": ["pep621", "pre-commit", "github-actions", "custom.regex"],
+      "minimumReleaseAge": "7 days"
+    },
     {
       "description": "Build backend that produces release artifacts: privileged cooldown, manual review",
       "matchManagers": ["pep621"],
@@ -58,16 +77,6 @@
       "minimumReleaseAge": "14 days",
       "automerge": false,
       "labels": ["security", "privileged-action"]
-    },
-    {
-      "description": ".python-version pins the oldest supported Python, not the newest",
-      "matchManagers": ["pyenv"],
-      "enabled": false
-    },
-    {
-      "description": "7-day cooldown for all dependency managers",
-      "matchManagers": ["pep621", "pre-commit", "github-actions", "custom.regex"],
-      "minimumReleaseAge": "7 days"
     },
     {
       "description": "PEP 735: bump >= for maintainer tooling",
@@ -132,6 +141,12 @@
       "minimumReleaseAge": "14 days",
       "labels": ["security", "privileged-action"],
       "prPriority": 10
+    },
+    {
+      "description": "The custom manager for renovate/renovate updates this image",
+      "matchManagers": ["github-actions"],
+      "matchPackageNames": ["ghcr.io/renovatebot/renovate"],
+      "enabled": false
     },
     {
       "description": "Low-privilege actions: grouped, standard cooldown",
