@@ -17,6 +17,7 @@ from collections.abc import Buffer, Mapping
 from dataclasses import dataclass, field
 from http import HTTPStatus
 from pathlib import Path
+from typing import NoReturn
 
 from pyhaul._types import (
     EMPTY_ETAG,
@@ -77,6 +78,7 @@ class PrepareHaul:
     start: int
     cursor: int
     stored_etag: ETag
+    stored_length: int | None
     hashes: list[bytes]
     tail_hash: bytes | None
     block_size: int
@@ -181,6 +183,7 @@ def prepare_haul(
         start=start,
         cursor=cursor,
         stored_etag=stored_etag,
+        stored_length=cp.reported_length if cp else None,
         hashes=hashes,
         tail_hash=tail_hash,
         block_size=block_size,
@@ -201,7 +204,8 @@ def handle_response(
 ) -> CompleteHaul | StreamPlan:
     """Branch on status code; return a finished result or a streaming plan.
 
-    Raises :class:`PartialHaulError` for the 416-reset path.
+    Raises :class:`PartialHaulError` after resetting the checkpoint when a
+    206 or 416 shows that the saved bytes can't be continued.
     """
     resp_etag = parse_etag(headers.get("ETag", ""))
     resp_ct = headers.get("Content-Type", "")
@@ -240,6 +244,29 @@ def handle_response(
     raise UnexpectedStatusError(status, headers)
 
 
+def _resource_change(prep: PrepareHaul, *, length: int | None, etag: ETag) -> str:
+    """Describe how the resource differs from the one in the checkpoint, or return ``""``.
+
+    Servers may ignore ``If-Range``, so a 206 alone doesn't prove that the
+    resource is unchanged. A weak stored tag uses weak comparison.
+    """
+    if length is not None and prep.stored_length is not None and length != prep.stored_length:
+        return f"length was {prep.stored_length}, now {length}"
+    stored = prep.stored_etag
+    if not stored or stored.is_wildcard:
+        return ""
+    same = stored.weak_equals(etag) if stored.is_weak else stored == etag
+    return "" if same else f"ETag was {stored}, now {etag or 'missing'}"
+
+
+def _restart(prep: PrepareHaul, state: HaulState, reason: str) -> NoReturn:
+    """Reset the checkpoint so that the next call starts at byte 0."""
+    _reset_checkpoint(prep.ctrl_path, prep.start, prep.block_size)
+    state.valid_length = 0
+    state.hashes = []
+    raise PartialHaulError(f"{reason} — checkpoint reset")
+
+
 def _on_416(
     headers: TransportHeaders,
     prep: PrepareHaul,
@@ -258,6 +285,10 @@ def _on_416(
     if cr_raw:
         cr = parse_content_range(cr_raw)
         if cr.is_unsatisfied and cr.instance_length is not None and cr.instance_length == prep.cursor:
+            # A 416 often carries no ETag, so a missing one says nothing about the resource.
+            if change := _resource_change(prep, length=cr.instance_length, etag=resp_etag or prep.stored_etag):
+                _restart(prep, state, f"resource changed: {change}")
+
             if prep.part_path.exists() and prep.part_path.stat().st_size > prep.cursor:
                 with prep.part_path.open("r+b") as f:
                     f.truncate(prep.cursor)
@@ -277,10 +308,7 @@ def _on_416(
                 t0=prep.t0,
             )
 
-    _reset_checkpoint(prep.ctrl_path, prep.start, prep.block_size)
-    state.valid_length = 0
-    state.hashes = []
-    raise PartialHaulError("416 Range Not Satisfiable — checkpoint reset")
+    _restart(prep, state, "416 Range Not Satisfiable")
 
 
 def _plan_206(
@@ -327,23 +355,9 @@ def _plan_206(
 
         raise ServerMisconfiguredError(f"Content-Range start {cr.start} != requested {prep.request_byte}")
 
-    # Strong, specific validators only — weak / wildcard checkpoint tags skip strict 206 equality.
-    if (
-        resp_etag
-        and prep.stored_etag
-        and prep.stored_etag.usable_for_byte_range_precondition
-        and resp_etag != prep.stored_etag
-    ):
-        logger.debug(
-            "ETag mismatch on 206, aborting",
-            extra={
-                "pyhaul_etag_stored": str(prep.stored_etag),
-                "pyhaul_etag_response": str(resp_etag),
-            },
-        )
-        raise ServerMisconfiguredError(f"ETag mismatch on 206: server={resp_etag} stored={prep.stored_etag}")
+    if prep.cursor > 0 and (change := _resource_change(prep, length=cr.instance_length, etag=resp_etag)):
+        _restart(prep, state, f"resource changed: {change}")
 
-    new_etag = resp_etag or prep.stored_etag
     new_rl = cr.instance_length
     new_extent = (cr.instance_length - prep.start) if cr.instance_length is not None else None
 
@@ -388,7 +402,7 @@ def _plan_206(
         start=prep.start,
         cursor=prep.cursor,
         extent=new_extent,
-        etag=new_etag,
+        etag=resp_etag,
         reported_length=new_rl,
         content_type=content_type,
         hb=hb,

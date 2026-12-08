@@ -149,8 +149,13 @@ A robust implementer SHOULD parse the file using this strategy:
 
 Before appending network data, the engine MUST validate:
 
-1. **ETag Match:** If a new ETag is received, it must match the one in the
-   checkpoint.
+1. **Same Resource:** The server may ignore `If-Range`, so a `206` alone is
+   not proof. Reset the checkpoint and raise `PartialHaulError` if either
+   differs:
+    - The total length, when both the checkpoint and the response have one.
+    - The ETag, when the checkpoint has one other than `*`. A missing ETag in
+      the response is a difference. If the stored ETag is weak, use weak
+      comparison.
 2. **Tail Integrity:**
     - If `Cursor % BlockSize > 0`:
       - Re-read the partial tail from `.part`.

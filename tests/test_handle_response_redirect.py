@@ -20,6 +20,7 @@ def _minimal_prep() -> PrepareHaul:
         start=0,
         cursor=0,
         stored_etag=EMPTY_ETAG,
+        stored_length=None,
         hashes=[],
         tail_hash=None,
         block_size=8 * 1024 * 1024,

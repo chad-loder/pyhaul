@@ -377,10 +377,11 @@ class TestResumeEtagChanged:
         assert isinstance(result, CompleteHaul)
         assert dest.read_bytes() == new_body
 
-    def test_206_etag_mismatch_raises_error(self, tmp_path: Path) -> None:
+    def test_206_etag_mismatch_resets_checkpoint(self, tmp_path: Path) -> None:
         """
         If the server returns 206 but the ETag doesn't match the checkpoint,
-        the engine must NOT continue (which would corrupt the file).
+        the engine must NOT continue (which would corrupt the file).  It resets
+        the checkpoint so that a retry starts over.
         """
         from pyhaul.engine import haul
 
@@ -412,12 +413,13 @@ class TestResumeEtagChanged:
         # Server incorrectly sends 206 with a DIFFERENT ETag
         session.add_response(_make_206_response(new_body_part, start=5, total=10, etag='"new"'))
 
-        # This should fail because the ETag changed. Continuing would produce AAAAABBBBB (corruption).
-        # Expect ServerMisconfiguredError or similar protection.
-        from pyhaul._types import ServerMisconfiguredError
+        # Continuing would produce AAAAABBBBB (corruption).
+        state = HaulState()
+        with pytest.raises(PartialHaulError, match='ETag was "old", now "new"'):
+            haul(_TEST_URL, session, dest=str(dest), state=state)
 
-        with pytest.raises(ServerMisconfiguredError, match="ETag mismatch"):
-            haul(_TEST_URL, session, dest=str(dest))
+        assert state.valid_length == 0
+        assert registry.load(ctrl_path.read_bytes()).valid_length == 0
 
 
 class TestResume416AlreadyComplete:
@@ -537,7 +539,7 @@ class TestResumeWeakEtag:
         )
 
         session = MockSession()
-        session.add_response(_make_206_response(rest, start=3, total=10))
+        session.add_response(_make_206_response(rest, start=3, total=10, etag='W/"weak-token"'))
 
         result = haul(_TEST_URL, session, dest=str(dest))
 
@@ -549,45 +551,6 @@ class TestResumeWeakEtag:
         assert req_headers["Range"] == "bytes=3-"
         assert "If-Range" not in req_headers
         assert any("weak ETag" in rec.message for rec in caplog.records)
-
-    def test_206_skips_strict_etag_match_when_checkpoint_weak(self, tmp_path: Path) -> None:
-        """Weak stored validator must not raise ServerMisconfiguredError on ETag drift."""
-        from pyhaul.engine import haul
-
-        full_body = b"AAAAABBBBB"
-        first_half = full_body[:5]
-        second_half = full_body[5:]
-
-        dest = tmp_path / "out.bin"
-        part_path = dest.with_suffix(dest.suffix + ".part")
-        ctrl_path = ctrl_path_for(part_path)
-
-        part_path.write_bytes(first_half)
-        write_atomic(
-            ctrl_path,
-            registry.dump(
-                Checkpoint(
-                    version=LATEST_VERSION,
-                    start=0,
-                    extent=10,
-                    valid_length=5,
-                    etag=ETag.from_canonical("W/orig"),
-                    block_size=8 * 1024 * 1024,
-                    hashes=[],
-                    reported_length=10,
-                )
-            ),
-        )
-
-        session = MockSession()
-        session.add_response(
-            _make_206_response(second_half, start=5, total=10, etag='"different-strong"'),
-        )
-
-        result = haul(_TEST_URL, session, dest=str(dest))
-
-        assert isinstance(result, CompleteHaul)
-        assert dest.read_bytes() == full_body
 
 
 class TestResume416ResourceShrank:
