@@ -502,6 +502,20 @@ class TestAsyncCrashRecovery:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.anyio
+async def test_short_writes_are_continued(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    body = bytes(range(100))
+    session = AsyncMockSession()
+    session.add_response(_make_206(body, start=0, total=len(body)))
+    real_write = os.write
+    monkeypatch.setattr(os, "write", lambda fd, data: real_write(fd, bytes(data)[:7]))
+
+    dest = tmp_path / "out.bin"
+    await async_engine.haul_async(_TEST_URL, session, dest=dest)
+
+    assert dest.read_bytes() == body
+
+
 class _SlowStep:
     """Slows down one disk step of the engine and records how its calls ran."""
 

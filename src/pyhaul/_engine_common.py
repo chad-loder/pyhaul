@@ -531,6 +531,13 @@ def reject_excess(chunk: Buffer, plan: StreamPlan, prep: PrepareHaul, state: Hau
     raise ServerMisconfiguredError(f"server sent more than the {plan.extent} bytes it announced")
 
 
+def write_all(fd: int, chunk: Buffer) -> None:
+    """Write all of *chunk* to *fd*: a single ``os.write`` may write only part of it."""
+    rest = memoryview(chunk).cast("B")
+    while rest:
+        rest = rest[os.write(fd, rest) :]
+
+
 def write_chunk(
     fd: int,
     chunk: Buffer,
@@ -542,7 +549,7 @@ def write_chunk(
 ) -> None:
     """Write *chunk* to *fd*, advance counters, and flush ctrl if threshold hit."""
     reject_excess(chunk, plan, prep, state)
-    os.write(fd, chunk)
+    write_all(fd, chunk)
     n = memoryview(chunk).nbytes
     plan.cursor += n
     plan.bytes_since_flush += n
