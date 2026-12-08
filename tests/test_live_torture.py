@@ -531,12 +531,12 @@ def test_body_longer_than_total_length_is_rejected(http: HttpTest) -> None:
 
 
 def test_probe_does_not_download_body_when_range_is_ignored(http: HttpTest) -> None:
-    """The server answers ``Range: bytes=0-0`` with the whole file."""
-    data = deterministic(16 * 1024 * 1024, seed=42)
-    http.serve(data).force_200()
+    """The server answers ``Range: bytes=0-0`` with the whole file, but stalls after one byte."""
+    http.serve(b"data").force_200()
+    http._state.stall_200_body = True
 
-    assert http.probe().total_length == len(data)
-    assert http._state.full_bodies_sent == 0
+    assert http.probe().total_length == 4
+    assert not http._state.client_waited_for_body
 
 
 def test_probe_works_when_server_drops_head(http: HttpTest) -> None:

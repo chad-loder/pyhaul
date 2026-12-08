@@ -43,8 +43,12 @@ jobs:
             tests:
               - 'tests/**'
             os_sensitive:
+              - 'src/pyhaul/_engine_common.py'
               - 'src/pyhaul/alloc.py'
+              - 'src/pyhaul/async_engine.py'
+              - 'src/pyhaul/engine.py'
               - 'src/pyhaul/fs.py'
+              - 'src/pyhaul/persist.py'
             lockfile:
               - 'uv.lock'
             config:

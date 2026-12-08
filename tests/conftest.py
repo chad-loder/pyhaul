@@ -84,7 +84,8 @@ class ServerState:
     get_delay_seconds: float = 0.0
     exact_if_range_enabled: bool = False
     if_range_headers: list[str | None] = field(default_factory=list[str | None])
-    full_bodies_sent: int = 0
+    stall_200_body: bool = False
+    client_waited_for_body: bool = False
     omit_416_content_range: bool = False
 
     before_each: BeforeEach | None = None
@@ -350,13 +351,21 @@ def _make_handler(state: ServerState) -> type[_http_server.BaseHTTPRequestHandle
                 self.wfile.flush()
                 self.connection.close()
                 self.close_connection = True
+            elif state.stall_200_body and self.command == "GET":
+                self.close_connection = True
+                self.connection.settimeout(5)
+                try:
+                    self.wfile.write(snap.content[:1])
+                    self.connection.recv(1)  # returns once the client hangs up
+                except TimeoutError:
+                    state.client_waited_for_body = True
+                except ConnectionError:
+                    pass
             else:
                 try:
                     self.wfile.write(snap.content)
                 except ConnectionError:
                     self.close_connection = True
-                else:
-                    state.full_bodies_sent += 1
 
         def _send_416(self, snap: _Snapshot) -> None:
             self.send_response(416)
