@@ -8,6 +8,7 @@ import pytest
 from pyhaul._types import (
     ControlFileError,
     ETag,
+    HaulState,
     Url,
 )
 from pyhaul.checkpoint import LATEST_VERSION, Checkpoint, registry
@@ -114,38 +115,67 @@ def test_resume_tail_corruption_detected(tmp_path: Path) -> None:
     write_atomic(ctrl_path, registry.dump(cp))
 
     # 2. Resume
-    session = MockSession()
-    session.add_response(_make_206_response(to_arrive, start=15, total=20, etag='"v1"'))
+    full_body = block1 + tail_good + to_arrive
+    session = RangeSession(full_body)
+    state = HaulState(valid_length=15)
 
     with pytest.raises(ControlFileError, match="integrity error: local tail corruption detected"):
-        haul(_TEST_URL, session, dest=str(dest))
+        haul(_TEST_URL, session, dest=str(dest), state=state)
+    assert state.valid_length == 0
+
+    # 3. The checkpoint was reset, so a retry starts over
+    haul(_TEST_URL, session, dest=str(dest))
+    assert dest.read_bytes() == full_body
 
 
-def test_resume_tail_truncation_detected(tmp_path: Path) -> None:
-    """
-    CONFIRMATION: If the tail of the .part file is truncated (shorter than valid_length),
-    the engine correctly detects this and raises ControlFileError.
-    """
+class RangeSession(MockSession):
+    """Serves *content* according to the request's ``Range`` header."""
+
+    def __init__(self, content: bytes) -> None:
+        super().__init__()
+        self.content = content
+
+    @contextmanager
+    def stream_get(
+        self,
+        url: Url,
+        *,
+        headers: Mapping[str, str],
+        options: TransportRequestOptions | None = None,
+    ) -> Generator[TransportResponse]:
+        start = int(headers["Range"].removeprefix("bytes=").removesuffix("-"))
+        total = len(self.content)
+        if start >= total:
+            yield MockResponse(416, {"Content-Range": f"bytes */{total}"}, b"")
+        else:
+            yield _make_206_response(self.content[start:], start=start, total=total, etag='"v1"')
+
+
+@pytest.mark.parametrize("valid_length", [15, 10, 20], ids=["mid-block", "block-boundary", "already-complete"])
+@pytest.mark.parametrize("part_size", [None, 8], ids=["missing", "short"])
+def test_missing_or_short_part_file_starts_over(tmp_path: Path, valid_length: int, part_size: int | None) -> None:
+    """If .part holds fewer bytes than the checkpoint records, the download
+    starts from byte 0 instead of failing or leaving a gap."""
+    body = b"0123456789ABCDEFGHIJ"
     dest = tmp_path / "out.bin"
     part_path = dest.with_suffix(dest.suffix + ".part")
     ctrl_path = ctrl_path_for(part_path)
 
-    # valid_length is 15, but file only has 12 bytes
-    part_path.write_bytes(b"A" * 12)
+    if part_size is not None:
+        part_path.write_bytes(body[:part_size])
 
+    full_blocks = valid_length // 10
     cp = Checkpoint(
         version=LATEST_VERSION,
         start=0,
-        extent=20,
-        valid_length=15,
+        extent=len(body),
+        valid_length=valid_length,
         etag=ETag.from_canonical("v1"),
         block_size=10,
-        hashes=[b"H" * 32],
+        hashes=[_get_hash(body[i * 10 : (i + 1) * 10]) for i in range(full_blocks)],
+        reported_length=len(body),
     )
     write_atomic(ctrl_path, registry.dump(cp))
 
-    session = MockSession()
-    session.add_response(_make_206_response(b"B" * 5, start=15, total=20, etag='"v1"'))
-
-    with pytest.raises(ControlFileError, match="could not re-read"):
-        haul(_TEST_URL, session, dest=str(dest))
+    haul(_TEST_URL, RangeSession(body), dest=str(dest))
+    assert dest.read_bytes() == body
