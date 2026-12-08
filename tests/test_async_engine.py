@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import asyncio
 import errno
+import gc
 import os
 import threading
 import time
+import weakref
 from collections.abc import AsyncGenerator, AsyncIterator, Mapping
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -546,12 +548,13 @@ class _SlowStep:
     """Slows down one disk step of the engine and records how its calls ran."""
 
     def __init__(self, monkeypatch: pytest.MonkeyPatch, name: str) -> None:
-        self._real = getattr(async_engine, name)
+        self._real = getattr(_engine_common, name)
         self._busy = threading.Lock()
         self.started = threading.Event()
         self.overlapped = False
         self.results: list[Any] = []
-        monkeypatch.setattr(async_engine, name, self)
+        for module in (_engine_common, async_engine):
+            monkeypatch.setattr(module, name, self, raising=False)
 
     def __call__(self, *args: Any, **kwargs: Any) -> Any:
         if not self._busy.acquire(blocking=False):
@@ -566,17 +569,33 @@ class _SlowStep:
         finally:
             self._busy.release()
 
-    async def cancel_during(self, session: AsyncMockSession, dest: Path, *, times: int) -> None:
+    async def cancel_during(
+        self, session: AsyncMockSession, dest: Path, *, times: int, flush_every: int = 50, **options: Any
+    ) -> None:
         """Start a download and cancel it *times* times while the step runs."""
         task = asyncio.create_task(
-            async_engine.haul_async(_TEST_URL, session, dest=dest, flush_every=50, chunk_size=60),
+            async_engine.haul_async(_TEST_URL, session, dest=dest, flush_every=flush_every, chunk_size=60, **options),
         )
         assert await asyncio.to_thread(self.started.wait, 10)
         for _ in range(times):
             task.cancel()
             await asyncio.sleep(0.01)
-        with pytest.raises(asyncio.CancelledError):
-            await task
+        await asyncio.wait([task])
+        assert task.cancelled()
+
+
+class _TrackedResponse(AsyncMockResponse):
+    """Records when its body iterator is closed, which fails with a transport error."""
+
+    body_closed = False
+
+    async def aiter_raw_bytes(self, *, chunk_size: int) -> AsyncIterator[bytes]:
+        try:
+            async for chunk in super().aiter_raw_bytes(chunk_size=chunk_size):
+                yield chunk
+        finally:
+            self.body_closed = True
+            raise TransportConnectionError("close failed")
 
 
 @pytest.mark.parametrize("times", [1, 3])
@@ -590,12 +609,48 @@ class TestCancelDuringDiskWork:
         session.add_response(_make_206(self.body, start=0, total=len(self.body)))
         return session
 
+    @pytest.mark.parametrize("during_cleanup", [False, True])
     @pytest.mark.anyio
-    async def test_saves_do_not_overlap(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, times: int) -> None:
+    async def test_body_iterator_is_closed(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, times: int, during_cleanup: bool
+    ) -> None:
+        """An error while closing it doesn't replace the cancellation."""
+
+        def failing_progress(state: HaulState) -> None:
+            if state.bytes_read:
+                raise ValueError("starts the cleanup")
+
+        options: dict[str, Any] = {"flush_every": 1000, "on_progress": failing_progress} if during_cleanup else {}
+        response = _TrackedResponse(206, {"Content-Range": "bytes 0-199/200", "Content-Length": "200"}, self.body)
+        session = AsyncMockSession()
+        session.add_response(response)
+        step = _SlowStep(monkeypatch, "save_checkpoint")
+        await step.cancel_during(session, tmp_path / "out.bin", times=times, **options)
+
+        assert response.body_closed
+
+    @pytest.mark.anyio
+    async def test_response_is_freed_without_gc(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, times: int
+    ) -> None:
+        session = self._session()
+        response = weakref.ref(session.responses[0])
+        step = _SlowStep(monkeypatch, "save_checkpoint")
+        gc.disable()
+        try:
+            await step.cancel_during(session, tmp_path / "out.bin", times=times)
+            session.responses.clear()
+            assert response() is None
+        finally:
+            gc.enable()
+
+    @pytest.mark.anyio
+    async def test_saves_once(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, times: int) -> None:
         step = _SlowStep(monkeypatch, "save_checkpoint")
         await step.cancel_during(self._session(), tmp_path / "out.bin", times=times)
 
         assert not step.overlapped
+        assert len(step.results) == 1
         part_path = tmp_path / "out.bin.part"
         cp = registry.load(ctrl_path_for(part_path).read_bytes())
         assert cp.valid_length == 60
@@ -632,11 +687,11 @@ class TestAsyncExecutorOffload:
 
     @pytest.mark.anyio
     async def test_periodic_flush_uses_executor(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        """When bytes_since_flush >= flush_every, _sync_flush runs via run_in_executor."""
+        """When bytes_since_flush >= flush_every, flush_dirty runs via run_in_executor."""
         import asyncio
         from collections.abc import Callable
 
-        from pyhaul.async_engine import _datasync_and_close, _sync_flush, haul_async
+        from pyhaul.async_engine import _datasync_and_close, haul_async
 
         body = b"A" * 200
         session = AsyncMockSession()
@@ -663,7 +718,7 @@ class TestAsyncExecutorOffload:
 
         assert dest.read_bytes() == body
         assert len(offloaded_fns) >= 2, f"expected >=2 executor calls, got {len(offloaded_fns)}"
-        assert _sync_flush in offloaded_fns, "periodic flush should be offloaded"
+        assert _engine_common.flush_dirty in offloaded_fns, "periodic flush should be offloaded"
         assert _datasync_and_close in offloaded_fns, "final fdatasync+close should be offloaded"
 
     @pytest.mark.anyio
