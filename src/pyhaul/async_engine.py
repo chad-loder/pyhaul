@@ -35,6 +35,7 @@ from pyhaul._engine_common import (
     StreamPlan,
     after_stream,
     datasync,
+    flush_dirty,
     handle_response,
     open_part_file,
     prepare_haul,
@@ -86,12 +87,8 @@ def _flush_dirty_and_close(fd: int, plan: StreamPlan, prep: PrepareHaul) -> None
     this work.
     """
     try:
-        if plan.bytes_since_flush > 0:
-            with contextlib.suppress(OSError):
-                datasync(fd)
-            with contextlib.suppress(OSError):
-                save_checkpoint(prep.ctrl_path, plan, prep)
-            plan.bytes_since_flush = 0
+        with contextlib.suppress(OSError):
+            flush_dirty(fd, plan, prep)
     finally:
         with contextlib.suppress(OSError):
             os.close(fd)

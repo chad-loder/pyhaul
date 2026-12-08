@@ -11,9 +11,11 @@ from unittest.mock import patch
 
 import pytest
 
+from pyhaul import _engine_common, engine
 from pyhaul._types import EMPTY_ETAG, CompleteHaul, ETag, HaulState, PartialHaulError, ServerMisconfiguredError, Url
 from pyhaul.checkpoint import LATEST_VERSION, Checkpoint, registry
 from pyhaul.persist import ctrl_path_for, write_atomic
+from pyhaul.transport.errors import TransportConnectionError
 from pyhaul.transport.protocols import TransportResponse
 from pyhaul.transport.types import TransportHeaders, TransportRequestOptions
 
@@ -144,6 +146,41 @@ class TestDiskWrites:
         haul(_TEST_URL, session, dest=dest)
 
         assert dest.read_bytes() == body
+
+    def test_part_file_is_closed_once_after_connection_loss(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A second close could hit a file that another thread has opened meanwhile."""
+        from pyhaul.engine import haul
+
+        class DroppedResponse(MockResponse):
+            def iter_raw_bytes(self, *, chunk_size: int) -> Iterator[bytes]:
+                yield b"data"
+                raise TransportConnectionError("dropped")
+
+        session = MockSession()
+        session.add_response(DroppedResponse(206, {"Content-Range": "bytes 0-9/10", "Content-Length": "10"}))
+        real_open, real_close = _engine_common.open_part_file, os.close
+        opened: list[int] = []
+        closed: list[int] = []
+
+        def spy_open(plan: _engine_common.StreamPlan, part_path: Path) -> int:
+            opened.append(real_open(plan, part_path))
+            closed.clear()
+            return opened[-1]
+
+        def spy_close(fd: int) -> None:
+            closed.append(fd)
+            if closed.count(fd) == 1 or fd not in opened:
+                real_close(fd)
+
+        monkeypatch.setattr(engine, "open_part_file", spy_open)
+        monkeypatch.setattr(engine, "flush_dirty", lambda *_args: None)
+        monkeypatch.setattr(os, "close", spy_close)
+        with pytest.raises(PartialHaulError):
+            haul(_TEST_URL, session, dest=tmp_path / "out.bin")
+
+        assert closed == opened
 
     def test_existing_destination_is_replaced(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         from pyhaul.engine import haul
