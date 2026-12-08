@@ -1827,6 +1827,8 @@ For any HTTP 5xx without branching on this set, see :attr:<code>is_server_error<
         <p>Seconds until retry per <code>Retry-After</code>, or <code>None</code> if absent/unparsable.</p>
 <p>Accepts <code>delay-seconds</code> (integer) and <code>HTTP-date</code> forms (RFC 9110 §10.2.3).
 For dates in the past, returns <code>0.0</code>. Parsing only — pyhaul does not retry or cap sleeps.</p>
+<p>The server picks this value, and it can be days away or even infinite.
+Set a limit before sleeping, and treat a longer wait as a permanent error.</p>
 
     </div>
 
