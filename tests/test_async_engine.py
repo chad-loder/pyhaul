@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import errno
 import os
 import threading
 import time
@@ -13,10 +14,11 @@ from typing import Any
 
 import pytest
 
-from pyhaul import async_engine
-from pyhaul._types import CompleteHaul, ETag, HaulState, ServerMisconfiguredError, Url
+from pyhaul import _engine_common, async_engine
+from pyhaul._types import CompleteHaul, ETag, HaulState, PartialHaulError, ServerMisconfiguredError, Url
 from pyhaul.checkpoint import LATEST_VERSION, Checkpoint, registry
 from pyhaul.persist import ctrl_path_for, write_atomic
+from pyhaul.transport.errors import TransportConnectionError
 from pyhaul.transport.protocols import AsyncTransportResponse
 from pyhaul.transport.types import TransportHeaders, TransportRequestOptions
 
@@ -514,6 +516,30 @@ async def test_short_writes_are_continued(tmp_path: Path, monkeypatch: pytest.Mo
     await async_engine.haul_async(_TEST_URL, session, dest=dest)
 
     assert dest.read_bytes() == body
+
+
+@pytest.mark.anyio
+async def test_no_checkpoint_if_sync_fails_after_connection_loss(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A checkpoint may only vouch for bytes that are safely on disk."""
+
+    class DroppedResponse(AsyncMockResponse):
+        async def aiter_raw_bytes(self, *, chunk_size: int) -> AsyncIterator[bytes]:
+            yield b"data"
+            raise TransportConnectionError("dropped")
+
+    def failing_datasync(fd: int) -> None:
+        raise OSError(errno.EIO, "disk error")
+
+    session = AsyncMockSession()
+    session.add_response(DroppedResponse(206, {"Content-Range": "bytes 0-9/10", "Content-Length": "10"}))
+    monkeypatch.setattr(async_engine, "datasync", failing_datasync)
+    monkeypatch.setattr(_engine_common, "datasync", failing_datasync)
+    with pytest.raises(PartialHaulError):
+        await async_engine.haul_async(_TEST_URL, session, dest=tmp_path / "out.bin")
+
+    assert not ctrl_path_for(tmp_path / "out.bin.part").exists()
 
 
 class _SlowStep:

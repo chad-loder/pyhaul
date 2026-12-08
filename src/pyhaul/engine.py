@@ -103,7 +103,6 @@ def haul(
                 datasync(fd)
             except TransportError as exc:
                 flush_dirty(fd, plan, prep)
-                os.close(fd)
                 raise PartialHaulError("connection lost during stream") from exc
             finally:
                 with contextlib.suppress(OSError):
