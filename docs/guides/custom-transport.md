@@ -76,6 +76,9 @@ class TransportResponse:
     `iter_raw()` instead of `iter_bytes()` in httpx, `gzip=False` and its
     siblings per request in wreq).
 
+    Yield data as it arrives. `chunk_size` is only a hint: waiting for a full chunk
+    can lose the data received so far when the connection fails.
+
 ## Minimal working example
 
 Here's a complete sync adapter for the `urllib3` library, simplified for
@@ -112,7 +115,8 @@ class MyResponse(TransportResponse):
             raise RuntimeError(f"HTTP {self._resp.status}")
 
     def iter_raw_bytes(self, *, chunk_size: int) -> Iterator[bytes]:
-        yield from self._resp.stream(chunk_size, decode_content=False)
+        while not self._resp.closed:
+            yield self._resp.read1(chunk_size, decode_content=False)
 
 
 class MyAdapter:

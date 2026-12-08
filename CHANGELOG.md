@@ -72,6 +72,9 @@ at an awkward moment.
 - **requests, niquests, urllib3**: Raise `PartialHaulError`, which allows a retry, when the
   connection is lost during the TLS handshake
   ([#148](https://github.com/chad-loder/pyhaul/issues/148))
+- **httpx, aiohttp, niquests (async), requests, urllib3**: Keep what a connection delivered before
+  it failed, even if that was less than 64 KiB. Downloads could get stuck when every connection
+  failed that early ([#154](https://github.com/chad-loder/pyhaul/issues/154))
 
 #### Threads, async and Windows
 

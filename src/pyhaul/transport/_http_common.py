@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import ssl
-from collections.abc import Iterable
-from typing import TypedDict
+from collections.abc import Iterable, Iterator
+from typing import Any, TypedDict
 
 from pyhaul.transport.types import TransportRequestOptions
 
@@ -37,6 +37,25 @@ def find_ssl_error(exc: object) -> ssl.SSLError | None:
         # requests and urllib3's SSLError hold the original in args.
         exc = exc.__cause__ or getattr(exc, "reason", None) or next(iter(exc.args), None)
     return None
+
+
+def iter_urllib3_body(resp: Any, chunk_size: int) -> Iterator[bytes]:
+    """Yield the raw body of a urllib3 response, at most *chunk_size* bytes at a time.
+
+    ``stream()`` is faster than ``read1()``, but it loses a partial chunk if the connection
+    fails. Reading the first *chunk_size* bytes with ``read1()`` means that every connection
+    makes progress. urllib3 before 2.2 has no ``read1()``.
+    """
+    if hasattr(resp, "read1"):
+        received = 0
+        # The two methods track chunked encoding separately, so they can't be mixed there.
+        while resp.chunked or received < chunk_size:
+            if resp.closed:
+                return
+            if data := resp.read1(chunk_size, decode_content=False):
+                received += len(data)
+                yield data
+    yield from resp.stream(chunk_size, decode_content=False)
 
 
 class _RequestsLikeRequestKwargs(TypedDict, total=False):
