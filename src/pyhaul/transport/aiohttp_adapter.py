@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import AsyncGenerator, AsyncIterator, Generator, Mapping
-from contextlib import asynccontextmanager, contextmanager
+from contextlib import AbstractAsyncContextManager, asynccontextmanager, contextmanager
 from typing import TypedDict
 
 import aiohttp
@@ -44,6 +44,8 @@ _CONN_ERRORS = (
     _aiohttp_errors.ServerDisconnectedError,
     _aiohttp_errors.ClientPayloadError,
 )
+# When ClientTimeout.total runs out, aiohttp raises a plain TimeoutError, not a ClientError.
+_TOTAL_TIMEOUT = "aiohttp's total timeout ran out"
 
 
 def _translate_error(exc: _aiohttp_errors.ClientError) -> TransportError:
@@ -134,10 +136,28 @@ class AiohttpTransportResponse(AsyncTransportResponse):
 
     async def aiter_raw_bytes(self, *, chunk_size: int) -> AsyncIterator[bytes]:
         """Yield raw response body chunks without decoding."""
-        async with map_aiohttp_transport_errors_async():
-            async for chunk in self._resp.content.iter_chunked(chunk_size):
-                if chunk:
-                    yield chunk
+        try:
+            async with map_aiohttp_transport_errors_async():
+                async for chunk in self._resp.content.iter_chunked(chunk_size):
+                    if chunk:
+                        yield chunk
+        except TimeoutError as e:
+            raise TransportConnectionError(_TOTAL_TIMEOUT) from e
+
+
+@asynccontextmanager
+async def _open(
+    request: AbstractAsyncContextManager[aiohttp.ClientResponse],
+) -> AsyncGenerator[AsyncTransportResponse]:
+    opened = False
+    try:
+        async with map_aiohttp_transport_errors_async(), request as resp:
+            opened = True
+            yield AiohttpTransportResponse(resp)
+    except TimeoutError as e:
+        if opened:  # raised by the caller's code, not by aiohttp
+            raise
+        raise TransportConnectionError(_TOTAL_TIMEOUT) from e
 
 
 class AsyncAiohttpAdapter:
@@ -162,17 +182,15 @@ class AsyncAiohttpAdapter:
     ) -> AsyncGenerator[AsyncTransportResponse]:
         """Open a streaming GET request and yield the response."""
         kwargs = _request_options_to_aiohttp_kwargs(options)
-        async with (
-            map_aiohttp_transport_errors_async(),
-            self._session.get(
-                str(url),
-                headers=dict(headers),
-                auto_decompress=False,
-                raise_for_status=False,
-                **kwargs,
-            ) as resp,
-        ):
-            yield AiohttpTransportResponse(resp)
+        request = self._session.get(
+            str(url),
+            headers=dict(headers),
+            auto_decompress=False,
+            raise_for_status=False,
+            **kwargs,
+        )
+        async with _open(request) as resp:
+            yield resp
 
     @asynccontextmanager
     async def stream_head(
@@ -185,16 +203,14 @@ class AsyncAiohttpAdapter:
         """Open a HEAD request and yield the response."""
         kwargs = _request_options_to_aiohttp_kwargs(options)
         kwargs.setdefault("allow_redirects", True)  # aiohttp follows them for GET only
-        async with (
-            map_aiohttp_transport_errors_async(),
-            self._session.head(
-                str(url),
-                headers=dict(headers),
-                raise_for_status=False,
-                **kwargs,
-            ) as resp,
-        ):
-            yield AiohttpTransportResponse(resp)
+        request = self._session.head(
+            str(url),
+            headers=dict(headers),
+            raise_for_status=False,
+            **kwargs,
+        )
+        async with _open(request) as resp:
+            yield resp
 
 
 def async_aiohttp_transport(session: aiohttp.ClientSession) -> AsyncTransportSession:

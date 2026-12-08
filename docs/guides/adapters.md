@@ -366,6 +366,10 @@ client = httpx.Client(
 - pyhaul sets `auto_decompress=False` on the request to ensure raw bytes for
   accurate resume.
 - TLS certificate errors map to `TransportTLSError`.
+- By default aiohttp gives each request 5 minutes in total, including the body.
+  When that runs out, pyhaul raises `PartialHaulError` and the next call resumes.
+  To allow longer requests, create the session with
+  `timeout=aiohttp.ClientTimeout(total=None, sock_connect=30, sock_read=60)`.
 
 ### wreq
 

@@ -69,6 +69,8 @@ at an awkward moment.
 
 - Close `.part` only once after a lost connection. The second close could close a file or socket
   that another thread had just opened ([#143](https://github.com/chad-loder/pyhaul/pull/143))
+- **aiohttp**: Raise `PartialHaulError`, which allows a retry, when the session's total timeout runs
+  out. By default that is after 5 minutes ([#147](https://github.com/chad-loder/pyhaul/issues/147))
 - Never save an async checkpoint after a failed disk sync
   ([#143](https://github.com/chad-loder/pyhaul/pull/143))
 - Clean up fully when `haul_async()` is canceled, without leaving disk work running
