@@ -127,7 +127,8 @@ async def haul_async(  # noqa: C901, PLR0912, PLR0915 — stream loop + transpor
     throughout the download — always accurate regardless of how the
     function exits.
 
-    *on_progress*, if set, is called after each chunk.  It may be an
+    *on_progress*, if set, is called once before the first chunk is read,
+    then after each chunk, as in :func:`pyhaul.engine.haul`.  It may be an
     ordinary synchronous callable or return an awaitable (for example
     an ``async def``); when the return value is awaitable, it is
     awaited before the next chunk is read.  :func:`pyhaul.engine.haul`
@@ -173,6 +174,8 @@ async def haul_async(  # noqa: C901, PLR0912, PLR0915 — stream loop + transpor
                 return action
 
             plan = action
+            if on_progress is not None:
+                await _maybe_await_progress(on_progress, state)
             logger.debug(
                 "Beginning response body stream",
                 extra={"pyhaul_part_path": str(prep.part_path)},

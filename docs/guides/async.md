@@ -542,16 +542,11 @@ import httpx
 from pyhaul import haul_async, HaulState
 
 state = HaulState()
-high_water = 0
 
 
 def show_progress(state: HaulState):
-    global high_water
-    # After a retry, valid_length may rewind to the last checkpoint.
-    # Use a high-water mark to avoid showing backward progress.
-    high_water = max(high_water, state.valid_length)
     if state.reported_length:
-        pct = high_water / state.reported_length * 100
+        pct = state.valid_length / state.reported_length * 100
         print(f"\r{pct:.1f}%", end="", flush=True)
 
 
@@ -569,6 +564,8 @@ async def main():
 
 asyncio.run(main())
 ```
+
+Across retries, progress can [move backward](../quickstart.md#track-progress).
 
 !!! note "Cancellation and outer timeouts"
     pyhaul only maps **HTTP client** failures (timeouts, disconnects, TLS, etc.)

@@ -58,8 +58,13 @@ def haul(
     throughout the download — always accurate regardless of how the
     function exits.
 
-    *on_progress*, if set, is called after each chunk is written with the
-    current *state* (synchronous; keep it fast — e.g. progress UI, metrics).
+    *on_progress*, if set, is called with the current *state* once before
+    the first chunk is read, then after each chunk is written (synchronous;
+    keep it fast — e.g. progress UI, metrics).  The first call lets a
+    progress bar show the total, if the server sent one, and the resume
+    position right away; ``bytes_read`` may still be 0.  There are no calls
+    if the response has nothing to stream, such as a 416 for a file that is
+    already complete.
 
     Returns :class:`CompleteHaul` on success.  Raises
     :class:`PartialHaulError` when the stream ends before all bytes
@@ -83,6 +88,8 @@ def haul(
                 return action
 
             plan = action
+            if on_progress is not None:
+                on_progress(state)
             logger.debug(
                 "Beginning response body stream",
                 extra={"pyhaul_part_path": str(prep.part_path)},

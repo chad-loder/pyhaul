@@ -424,6 +424,23 @@ def test_fresh_download_206(http: HttpTest) -> None:
 # ---------------------------------------------------------------------------
 
 
+def test_on_progress_reports_length_and_position_before_the_body(http: HttpTest) -> None:
+    """The first call carries the total and the resume position, with no bytes read yet."""
+    data = deterministic(4 * 1024, seed=43)
+    half = len(data) // 2
+    http.serve(data).set_etag('"v1"')
+    http.part_path.parent.mkdir(parents=True, exist_ok=True)
+    http.part_path.write_bytes(data[:half])
+    _write_synthetic_ctrl(http, valid_length=half, extent=len(data), etag='"v1"')
+
+    seen: list[tuple[int, int, int | None]] = []
+    http.haul(on_progress=lambda s: seen.append((s.bytes_read, s.valid_length, s.reported_length)))
+
+    assert seen[0] == (0, half, len(data))
+    assert seen[-1] == (half, len(data), len(data))
+    assert http.output == data
+
+
 @pytest.mark.parametrize("leftover", [None, b"junk"])
 def test_empty_file_answered_with_416(http: HttpTest, leftover: bytes | None) -> None:
     """The server answers ``Range: bytes=0-`` on an empty file with 416 and ``bytes */0``."""

@@ -122,7 +122,8 @@ download — useful for progress reporting or deciding whether to retry.
 
 ## Track progress
 
-Pass `on_progress` to get called after each chunk lands on disk:
+Pass `on_progress` to get called once when the download starts, before any
+bytes are written, and then after each chunk lands on disk:
 
 ```python
 def show_progress(state: HaulState) -> None:
@@ -133,6 +134,16 @@ def show_progress(state: HaulState) -> None:
 
 result = haul(url, client, dest="big.zip", state=state, on_progress=show_progress)
 ```
+
+The first call already has the total size, if the server sent one, and the
+position the download resumes from. Your progress bar needs no extra request.
+`state.bytes_read` can be 0 in that call, so don't divide by it.
+
+!!! note "Progress can move backward between retries"
+    If the remote file changed, or the server ignores `Range`, pyhaul starts
+    over: `valid_length` drops to 0, and `reported_length` can change or become
+    `None`. Read both from `state` on every call instead of remembering the
+    first total or the highest position.
 
 ## Use the CLI
 
