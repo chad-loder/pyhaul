@@ -223,9 +223,19 @@ class CompleteHaul:
     """
 
     elapsed: float
-    sha256: str  # This is the "Tree Hash" result (hash-of-hashes-N)
+    sha256: str
+    """Same as :attr:`tree_hash`. Not the file's SHA-256."""
     etag: ETag
     content_type: str
+
+    @property
+    def tree_hash(self) -> str:
+        """SHA-256 of the file's 8 MiB block hashes, then ``-`` and the number of blocks.
+
+        It doesn't match published checksums. To check one, hash the finished
+        file with :func:`hashlib.file_digest`.
+        """
+        return self.sha256
 
 
 class HaulError(Exception):
