@@ -41,6 +41,9 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             self.wfile.flush()
             time.sleep(2)
             return
+        if self.path == "/no-response":
+            self.close_connection = True
+            return
         if self.path == "/truncated":
             self.send_response(200)
             self.send_header("Content-Length", "1000")
@@ -96,6 +99,16 @@ def test_async_read_timeout_mid_body_is_a_connection_error(base_url: str) -> Non
 def test_sync_truncated_body_is_a_connection_error(base_url: str) -> None:
     with pytest.raises(TransportConnectionError):
         _drain_sync(SyncWreqAdapter(wreq.blocking.Client()), f"{base_url}/truncated")
+
+
+def test_sync_close_before_response_is_a_connection_error(base_url: str) -> None:
+    with pytest.raises(TransportConnectionError):
+        _drain_sync(SyncWreqAdapter(wreq.blocking.Client()), f"{base_url}/no-response")
+
+
+def test_async_close_before_response_is_a_connection_error(base_url: str) -> None:
+    with pytest.raises(TransportConnectionError):
+        asyncio.run(_drain_async(AsyncWreqAdapter(wreq.Client()), f"{base_url}/no-response"))
 
 
 def test_connection_refused_is_a_connection_error() -> None:
