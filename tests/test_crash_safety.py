@@ -184,6 +184,28 @@ def test_killed_at_any_line_recovers(tmp_path: Path, part: bytes | None, valid_l
         assert recovered.read_bytes() == _V1, sorted(files)
 
 
+@pytest.mark.parametrize("valid_length", [0, 20, 25], ids=["nothing-saved", "full-blocks", "partial-block"])
+def test_damaged_checkpoint_never_gives_a_wrong_file(tmp_path: Path, valid_length: int) -> None:
+    """``.part`` already has its full size, so its length can't expose a wrong cursor."""
+    part = _V1[:valid_length].ljust(len(_V1), b"\0")
+    dest = _stage(tmp_path, part, valid_length)
+    part_path = tmp_path / "out.bin.part"
+    ctrl_path = ctrl_path_for(part_path)
+    intact = ctrl_path.read_bytes()
+
+    for i in range(len(intact)):
+        for flip in (*(1 << bit for bit in range(8)), intact[i]):
+            if not flip:
+                continue
+            damaged = bytearray(intact)
+            damaged[i] ^= flip
+            ctrl_path.write_bytes(damaged)
+            part_path.write_bytes(part)
+            dest.unlink(missing_ok=True)
+            _haul_until_done(_Server(_V1, '"v1"'), dest)
+            assert dest.read_bytes() == _V1, f"byte {i}: {intact[i]:#x} changed to {damaged[i]:#x}"
+
+
 @pytest.mark.parametrize("part", [None, _V1[:8], _V1[:20]], ids=["missing", "short", "intact"])
 def test_starting_over_syncs_checkpoint_removal_before_part_changes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, part: bytes | None

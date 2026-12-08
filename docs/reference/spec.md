@@ -149,6 +149,15 @@ A robust implementer SHOULD parse the file using this strategy:
 4. Jump to `HeaderSize` and read the remaining bytes as a flat list of
    32-byte hashes.
 
+The first 40 bytes have no CRC, so a reader MUST treat the file as damaged, and
+start over from byte 0, unless:
+
+- `HeaderSize` is at least 40 and at most the file size.
+- `BlockSize` is at least 1 byte and at most 1 GiB.
+- The number of hashes is exactly `Cursor / BlockSize`, rounded down.
+- There is a `TailHash` if `Cursor % BlockSize > 0`.
+- `Start` is `0`, the only value pyhaul writes.
+
 ### 4.3. Resume Validation
 
 Before appending network data, the engine MUST validate:

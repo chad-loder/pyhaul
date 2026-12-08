@@ -26,7 +26,7 @@ def _make_checkpoint(**overrides: object) -> Checkpoint:
         "valid_length": 67108864,
         "etag": ETag.from_canonical("abc123"),
         "block_size": 8 * 1024 * 1024,
-        "hashes": [],
+        "hashes": [b"h" * 32] * 8,
         "reported_length": 104857600,
     }
     defaults.update(overrides)
@@ -80,7 +80,7 @@ class TestRoundTrip:
         assert restored.etag == EMPTY_ETAG
 
     def test_zero_valid_length(self) -> None:
-        cp = _make_checkpoint(valid_length=0)
+        cp = _make_checkpoint(valid_length=0, hashes=[])
         raw = registry.dump(cp)
         restored = registry.load(raw)
         assert restored.valid_length == 0
@@ -93,7 +93,7 @@ class TestRoundTrip:
 
     def test_with_hashes(self) -> None:
         hashes = [b"\x00" * 32, b"\xff" * 32]
-        cp = _make_checkpoint(hashes=hashes)
+        cp = _make_checkpoint(valid_length=2 * 8 * 1024 * 1024, hashes=hashes)
         raw = registry.dump(cp)
         restored = registry.load(raw)
         assert restored.hashes == hashes
@@ -104,6 +104,7 @@ class TestRoundTrip:
     def test_tail_hash_at_every_alignment(self, etag_length: int, reported_length: int | None) -> None:
         """Eight consecutive ETag lengths cover every padding size, including none."""
         cp = _make_checkpoint(
+            valid_length=9437184,
             etag=ETag.from_canonical("x" * etag_length),
             hashes=[b"h" * 32],
             tail_hash=b"t" * 32,
@@ -158,6 +159,24 @@ class TestDeserializeErrors:
         with pytest.raises(ControlFileError, match="unsupported"):
             registry.load(b"HAUL" + b"\xff" + b"\x00" * 32)
 
+    @pytest.mark.parametrize(
+        ("offset", "size", "value", "match"),
+        [
+            pytest.param(6, 2, 8, "header size", id="header-too-small"),
+            pytest.param(6, 2, 60000, "header size", id="header-past-the-end"),
+            pytest.param(16, 8, 0, "block size", id="block-size-zero"),
+            pytest.param(16, 8, 1 << 40, "block size", id="block-size-huge"),
+            pytest.param(16, 8, 1 << 20, "full blocks", id="block-size-wrong"),
+            pytest.param(8, 8, 1 << 20, "full blocks", id="cursor-in-another-block"),
+            pytest.param(8, 8, 67108864 + 4096, "tail hash", id="cursor-past-a-full-block"),
+        ],
+    )
+    def test_damaged_header(self, offset: int, size: int, value: int, match: str) -> None:
+        raw = bytearray(registry.dump(_make_checkpoint()))
+        raw[offset : offset + size] = value.to_bytes(size, "little")
+        with pytest.raises(ControlFileError, match=match):
+            registry.load(bytes(raw))
+
 
 # ---------------------------------------------------------------------------
 # Atomic write / read_checkpoint
@@ -180,10 +199,10 @@ class TestAtomicWriteAndRead:
 
     def test_overwrite_preserves_atomicity(self, tmp_path: Path) -> None:
         ctrl = tmp_path / "file.bin.part.ctrl"
-        write_atomic(ctrl, registry.dump(_make_checkpoint(valid_length=100)))
-        write_atomic(ctrl, registry.dump(_make_checkpoint(valid_length=200)))
+        write_atomic(ctrl, registry.dump(_make_checkpoint(extent=100)))
+        write_atomic(ctrl, registry.dump(_make_checkpoint(extent=200)))
         restored = registry.load(ctrl.read_bytes())
-        assert restored.valid_length == 200
+        assert restored.extent == 200
 
 
 # ---------------------------------------------------------------------------

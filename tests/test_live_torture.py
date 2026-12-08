@@ -217,7 +217,7 @@ def _write_synthetic_ctrl(
         etag=parse_etag(etag),
         block_size=8 * 1024 * 1024,
         hashes=[],
-        tail_hash=tail_hash,
+        tail_hash=tail_hash or hashlib.sha256(http.part_path.read_bytes()).digest(),
         reported_length=extent,
     )
     http.ctrl_path.parent.mkdir(parents=True, exist_ok=True)

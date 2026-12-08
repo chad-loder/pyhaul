@@ -105,6 +105,29 @@ class StreamPlan:
 # ─── Preparation ──────────────────────────────────────────────────
 
 
+def _load_checkpoint(ctrl_path: Path, part_path: Path) -> Checkpoint | None:
+    """Return the saved checkpoint, or ``None`` if it's missing, damaged or doesn't fit ``.part``."""
+    if not ctrl_path.exists():
+        return None
+    try:
+        cp = registry.load(ctrl_path.read_bytes())
+    except ControlFileError:
+        return None
+    if cp.start != 0:  # every download starts at byte 0, so the file is damaged
+        return None
+
+    part_size = part_path.stat().st_size if part_path.exists() else 0
+    if part_size < cp.valid_length:
+        logger.warning(
+            "%s has %s bytes but its checkpoint records %s; starting over",
+            part_path,
+            part_size,
+            cp.valid_length,
+        )
+        return None
+    return cp
+
+
 def prepare_haul(
     url: str,
     dest: str | Path,
@@ -122,22 +145,7 @@ def prepare_haul(
     part_path = dest_path.with_suffix(dest_path.suffix + ".part")
     ctrl_path = ctrl_path_for(part_path)
 
-    cp: Checkpoint | None = None
-    if ctrl_path.exists():
-        try:
-            cp = registry.load(ctrl_path.read_bytes())
-        except ControlFileError:
-            cp = None
-
-    part_size = part_path.stat().st_size if part_path.exists() else 0
-    if cp and part_size < cp.valid_length:
-        logger.warning(
-            "%s has %s bytes but its checkpoint records %s; starting over",
-            part_path,
-            part_size,
-            cp.valid_length,
-        )
-        cp = None
+    cp = _load_checkpoint(ctrl_path, part_path)
 
     start = cp.start if cp else 0
     cursor = cp.valid_length if cp else 0

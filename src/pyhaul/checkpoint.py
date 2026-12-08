@@ -26,6 +26,7 @@ _MIN_BINARY_SIZE: Final = 5
 _REPORTED_LEN_U64_SIZE: Final = 8
 _CRC_SIZE: Final = 4
 _ALIGNMENT: Final = 8
+_MAX_BLOCK_SIZE: Final = 1 << 30  # resuming reads up to one block into memory
 
 
 @unique
@@ -145,12 +146,19 @@ class V1BinaryCodec:
 
         if magic != self._MAGIC:
             raise ControlFileError(f"invalid magic bytes: {magic!r}")
+        if not self._CORE_SIZE <= h_size <= len(data):
+            raise ControlFileError(f"invalid header size: {h_size}")
+        if not 0 < b_size <= _MAX_BLOCK_SIZE:
+            raise ControlFileError(f"invalid block size: {b_size}")
 
         etag, reported_len, tail_hash = self._parse_extensions(data, h_size)
 
         hashes_data = data[h_size:]
-        if len(hashes_data) % 32 != 0:
-            raise ControlFileError("corrupt hash payload: not a multiple of 32 bytes")
+        full_blocks, tail_length = divmod(cursor, b_size)
+        if len(hashes_data) != full_blocks * 32:
+            raise ControlFileError(f"{len(hashes_data)} bytes of hashes for {full_blocks} full blocks")
+        if tail_length and tail_hash is None:
+            raise ControlFileError("no tail hash for a partial block")
 
         hashes = [hashes_data[i : i + 32] for i in range(0, len(hashes_data), 32)]
 
