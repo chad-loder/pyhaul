@@ -1433,6 +1433,14 @@ and on resume sends it back via <code>If-Range</code>. If the current ETag still
 matches, the server splices the next bytes onto the ones already on
 disk. If it doesn't, the server returns the new body from byte 0
 instead of corrupting the file with a half-old, half-new mix.</p>
+<p>Some servers, including Google Cloud Storage and PyPI, ignore <code>If-Range</code>
+and send the next bytes anyway. So <code>pyhaul</code> also compares the ETag and
+total size in the response with the ones it saved. If either changed, it
+discards the old bytes and raises <code>PartialHaulError</code>, and your retry
+starts from byte 0.</p>
+<p>One case can't be detected: the server sends no ETag and the new file is
+exactly the same size. If that matters, check the finished file against a
+published checksum.</p>
 <h3 id="lengths-nobody-knows-in-advance">Lengths nobody knows in advance<a class="headerlink" href="#lengths-nobody-knows-in-advance" title="Permanent link">&para;</a></h3>
 <p>Some servers send <code>Content-Length: 0</code>, omit the header, or use chunked
 transfer encoding because they don't know (or don't want to compute)

@@ -1410,8 +1410,15 @@ parsing.</li>
 <h3 id="43-resume-validation">4.3. Resume Validation<a class="headerlink" href="#43-resume-validation" title="Permanent link">&para;</a></h3>
 <p>Before appending network data, the engine MUST validate:</p>
 <ol>
-<li><strong>ETag Match:</strong> If a new ETag is received, it must match the one in the
-   checkpoint.</li>
+<li><strong>Same Resource:</strong> The server may ignore <code>If-Range</code>, so a <code>206</code> alone is
+   not proof. Reset the checkpoint and raise <code>PartialHaulError</code> if either
+   differs:<ul>
+<li>The total length, when both the checkpoint and the response have one.</li>
+<li>The ETag, when the checkpoint has one other than <code>*</code>. A missing ETag in
+  the response is a difference. If the stored ETag is weak, use weak
+  comparison.</li>
+</ul>
+</li>
 <li><strong>Tail Integrity:</strong><ul>
 <li>If <code>Cursor % BlockSize &gt; 0</code>:</li>
 <li>Re-read the partial tail from <code>.part</code>.</li>

@@ -1236,8 +1236,9 @@ applies to strong validators). It then appends from where it left off:</p>
 <div class="python highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="c1"># Just call haul() again — it resumes automatically</span>
 <a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a><span class="n">result</span> <span class="o">=</span> <span class="n">haul</span><span class="p">(</span><span class="s2">"https://example.com/big.zip"</span><span class="p">,</span> <span class="n">client</span><span class="p">,</span> <span class="n">dest</span><span class="o">=</span><span class="s2">"big.zip"</span><span class="p">)</span>
 </code></pre></div>
-<p>If the remote file changed between attempts, pyhaul detects the ETag mismatch
-and restarts from byte 0 — no silent corruption.</p>
+<p>If the remote file's ETag or size changed between attempts, pyhaul discards the
+old bytes and restarts from byte 0. If the server sends no ETag, pyhaul can't
+detect a new file of the same size.</p>
 <h2 id="add-retry-logic">Add retry logic<a class="headerlink" href="#add-retry-logic" title="Permanent link">&para;</a></h2>
 <p>One <code>haul()</code> = one HTTP request. When the stream ends early, pyhaul raises
 <a class="autorefs autorefs-internal" title="              pyhaul._types.PartialHaulError(reason: str = '')" href="../reference/exceptions/#pyhaul._types.PartialHaulError"><code>PartialHaulError</code></a> and saves progress. Wrap it in a retry loop:</p>
