@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
 from collections.abc import Generator, Iterator, Mapping
@@ -327,6 +328,7 @@ class TestResume206:
                     etag=ETag.from_canonical('"test"'),
                     block_size=8 * 1024 * 1024,
                     hashes=[],
+                    tail_hash=hashlib.sha256(part_path.read_bytes()).digest(),
                     reported_length=10,
                 )
             ),
@@ -366,7 +368,15 @@ class TestResume206:
         etag = ETag(opaque_tag="", is_weak=False, is_wildcard=False, raw_value="" if quoted else opaque)
         object.__setattr__(etag, "opaque_tag", opaque)  # bypass validation
         raw = registry.dump(
-            Checkpoint(version=LATEST_VERSION, start=0, extent=10, valid_length=5, etag=etag, block_size=1024)
+            Checkpoint(
+                version=LATEST_VERSION,
+                start=0,
+                extent=10,
+                valid_length=5,
+                etag=etag,
+                block_size=1024,
+                tail_hash=hashlib.sha256(b"AAAAA").digest(),
+            )
         )
         assert opaque.encode() in raw
         write_atomic(ctrl_path_for(part_path), raw)
@@ -405,6 +415,7 @@ class TestResume206:
                     etag=ETag.from_canonical("test"),
                     block_size=8 * 1024 * 1024,
                     hashes=[],
+                    tail_hash=hashlib.sha256(part_path.read_bytes()).digest(),
                     reported_length=10,
                 )
             ),
@@ -441,6 +452,7 @@ class TestResume206:
                     etag=ETag.from_canonical("test"),
                     block_size=8 * 1024 * 1024,
                     hashes=[],
+                    tail_hash=hashlib.sha256(part_path.read_bytes()).digest(),
                     reported_length=10,
                 )
             ),
@@ -476,6 +488,7 @@ class TestResumeEtagChanged:
                     etag=ETag.from_canonical("old-etag"),
                     block_size=8 * 1024 * 1024,
                     hashes=[],
+                    tail_hash=hashlib.sha256(part_path.read_bytes()).digest(),
                     reported_length=5,
                 )
             ),
@@ -516,6 +529,7 @@ class TestResumeEtagChanged:
                     etag=ETag.from_canonical("old"),
                     block_size=8 * 1024 * 1024,
                     hashes=[],
+                    tail_hash=hashlib.sha256(part_path.read_bytes()).digest(),
                     reported_length=10,
                 )
             ),
@@ -555,6 +569,7 @@ class TestResume416AlreadyComplete:
                     etag=ETag.from_canonical("test"),
                     block_size=8 * 1024 * 1024,
                     hashes=[],
+                    tail_hash=hashlib.sha256(part_path.read_bytes()).digest(),
                     reported_length=len(body),
                 )
             ),
@@ -599,6 +614,7 @@ class TestResumeNoEtag:
                     etag=EMPTY_ETAG,
                     block_size=8 * 1024 * 1024,
                     hashes=[],
+                    tail_hash=hashlib.sha256(part_path.read_bytes()).digest(),
                     reported_length=10,
                 )
             ),
@@ -645,6 +661,7 @@ class TestResumeWeakEtag:
                     etag=ETag.from_canonical("W/weak-token"),
                     block_size=8 * 1024 * 1024,
                     hashes=[],
+                    tail_hash=hashlib.sha256(part_path.read_bytes()).digest(),
                     reported_length=10,
                 )
             ),
@@ -686,6 +703,7 @@ class TestResume416ResourceShrank:
                     etag=ETag.from_canonical("test"),
                     block_size=8 * 1024 * 1024,
                     hashes=[],
+                    tail_hash=hashlib.sha256(part_path.read_bytes()).digest(),
                     reported_length=10,
                 )
             ),
@@ -727,6 +745,7 @@ class TestRestart200SizeChange:
                     etag=ETag.from_canonical("old"),
                     block_size=8 * 1024 * 1024,
                     hashes=[],
+                    tail_hash=hashlib.sha256(part_path.read_bytes()).digest(),
                     reported_length=5,
                 )
             ),
@@ -762,6 +781,7 @@ class TestRestart200SizeChange:
                     etag=ETag.from_canonical("old"),
                     block_size=8 * 1024 * 1024,
                     hashes=[],
+                    tail_hash=hashlib.sha256(part_path.read_bytes()).digest(),
                     reported_length=12,
                 )
             ),
@@ -797,6 +817,7 @@ class TestRestart200SizeChange:
                     etag=ETag.from_canonical("old"),
                     block_size=8 * 1024 * 1024,
                     hashes=[],
+                    tail_hash=hashlib.sha256(part_path.read_bytes()).digest(),
                     reported_length=20,
                 )
             ),
@@ -838,6 +859,7 @@ class TestCrashRecovery:
                     etag=ETag.from_canonical("test"),
                     block_size=8 * 1024 * 1024,
                     hashes=[],
+                    tail_hash=hashlib.sha256(valid_data).digest(),
                     reported_length=len(full_body),
                 )
             ),

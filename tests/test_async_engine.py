@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import errno
 import gc
+import hashlib
 import os
 import threading
 import time
@@ -292,6 +293,7 @@ class TestAsyncResume206:
                     etag=ETag.from_canonical('"test"'),
                     block_size=8 * 1024 * 1024,
                     hashes=[],
+                    tail_hash=hashlib.sha256(part_path.read_bytes()).digest(),
                     reported_length=10,
                 )
             ),
@@ -333,6 +335,7 @@ class TestAsyncResume206:
                     etag=ETag.from_canonical("test"),
                     block_size=8 * 1024 * 1024,
                     hashes=[],
+                    tail_hash=hashlib.sha256(part_path.read_bytes()).digest(),
                     reported_length=10,
                 )
             ),
@@ -369,6 +372,7 @@ class TestAsyncResume206:
                     etag=ETag.from_canonical("test"),
                     block_size=8 * 1024 * 1024,
                     hashes=[],
+                    tail_hash=hashlib.sha256(part_path.read_bytes()).digest(),
                     reported_length=10,
                 )
             ),
@@ -405,6 +409,7 @@ class TestAsyncResumeEtagChanged:
                     etag=ETag.from_canonical("old-etag"),
                     block_size=8 * 1024 * 1024,
                     hashes=[],
+                    tail_hash=hashlib.sha256(part_path.read_bytes()).digest(),
                     reported_length=5,
                 )
             ),
@@ -441,6 +446,7 @@ class TestAsyncResume416AlreadyComplete:
                     etag=ETag.from_canonical("test"),
                     block_size=8 * 1024 * 1024,
                     hashes=[],
+                    tail_hash=hashlib.sha256(part_path.read_bytes()).digest(),
                     reported_length=len(body),
                 )
             ),
@@ -487,6 +493,7 @@ class TestAsyncCrashRecovery:
                     etag=ETag.from_canonical("test"),
                     block_size=8 * 1024 * 1024,
                     hashes=[],
+                    tail_hash=hashlib.sha256(valid_data).digest(),
                     reported_length=len(full_body),
                 )
             ),
