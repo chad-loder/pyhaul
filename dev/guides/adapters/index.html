@@ -1981,8 +1981,10 @@ does not create its own connections.</p>
 <ul>
 <li><strong>Not thread-safe.</strong> If you need concurrent sync downloads, create one
   <code>requests.Session</code> per thread or use <code>niquests.Session</code> instead.</li>
-<li>pyhaul reads raw bytes via <code>response.raw.stream(chunk_size, decode_content=False)</code>
-  to avoid decompression interference with range requests.</li>
+<li>pyhaul reads raw bytes from <code>response.raw</code> with <code>decode_content=False</code> to avoid
+  decompression interference with range requests.</li>
+<li>Use urllib3 2.2 or later. With older versions, a download can get stuck if every
+  connection fails within the first <code>chunk_size</code> bytes (64 KiB by default).</li>
 </ul>
 <h3 id="niquests">niquests<a class="headerlink" href="#niquests" title="Permanent link">&para;</a></h3>
 <ul>
@@ -2021,7 +2023,8 @@ does not create its own connections.</p>
 <ul>
 <li>Sync only. Pass a <code>urllib3.PoolManager</code> (or <code>urllib3.ProxyManager</code> for proxied
   requests).</li>
-<li>The adapter streams raw bytes via the response's <code>stream()</code> method.</li>
+<li>The adapter reads raw bytes with the response's <code>read1()</code> and <code>stream()</code> methods.</li>
+<li>Use urllib3 2.2 or later, for the same reason as with <a href="#requests">requests</a>.</li>
 </ul>
 <h2 id="error-handling">Error handling<a class="headerlink" href="#error-handling" title="Permanent link">&para;</a></h2>
 <p>Transport errors from your HTTP library <strong>pass through unwrapped</strong>. pyhaul
