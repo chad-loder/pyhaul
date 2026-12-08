@@ -424,6 +424,32 @@ def test_fresh_download_206(http: HttpTest) -> None:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize("leftover", [None, b"junk"])
+def test_empty_file_answered_with_416(http: HttpTest, leftover: bytes | None) -> None:
+    """The server answers ``Range: bytes=0-`` on an empty file with 416 and ``bytes */0``."""
+    http.serve(b"")
+    if leftover is not None:
+        http.part_path.parent.mkdir(parents=True, exist_ok=True)
+        http.part_path.write_bytes(leftover)
+
+    http.haul()
+    assert http.output == b""
+    assert not http.part_path.exists()
+
+
+def test_file_that_became_empty_is_replaced(http: HttpTest) -> None:
+    """The file shrank to nothing between two attempts."""
+    http.serve(b"")
+    http.part_path.parent.mkdir(parents=True, exist_ok=True)
+    http.part_path.write_bytes(b"old")
+    _write_synthetic_ctrl(http, valid_length=3, extent=6, etag='"v1"')
+
+    with pytest.raises(PartialHaulError):
+        http.haul()
+    http.haul()
+    assert http.output == b""
+
+
 def test_body_longer_than_total_length_is_rejected(http: HttpTest) -> None:
     """The server sends more bytes than ``/TOTAL`` announced. The file must not
     be delivered, and the next haul must start over."""

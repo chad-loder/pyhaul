@@ -33,6 +33,8 @@ ACCEPT_CASES: list[tuple[str, ContentRange]] = [
     ("0-499/1000", ContentRange(start=0, end=499, instance_length=1000)),
     # 416 unsatisfied: bytes */N
     ("bytes */1000", ContentRange(start=None, end=None, instance_length=1000)),
+    # 416 for an empty file
+    ("bytes */0", ContentRange(start=None, end=None, instance_length=0)),
     # 416 with equals
     ("bytes=*/1000", ContentRange(start=None, end=None, instance_length=1000)),
     # 416 bare
@@ -82,8 +84,6 @@ REJECT_CASES: list[tuple[str, str]] = [
     ("bytes /1000", ""),
     # Whitespace inside numbers
     ("bytes 0-49 9/1000", ""),
-    # Instance length of 0 in unsatisfied
-    ("bytes */0", ""),
     # Negative instance length via overflow (just garbage)
     ("bytes 0-499/-1", ""),
     # Star in satisfied range position
