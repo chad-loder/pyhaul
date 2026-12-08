@@ -317,6 +317,10 @@ exclude = '''(?x)(
 )'''
 
 [tool.pyright]
+# The venv is named so an editor Pyright resolves imports even when the shell
+# that launched it never activated it.
+venvPath = "."
+venv = ".venv"
 pythonVersion = "3.12"
 pythonPlatform = "All"
 typeCheckingMode = "strict"
