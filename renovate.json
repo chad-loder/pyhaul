@@ -5,7 +5,9 @@
     "security:openssf-scorecard"
   ],
   "osvVulnerabilityAlerts": true,
-  "dependencyDashboardOSVVulnerabilitySummary": "unresolved",
+  "dependencyDashboard": {
+    "osvVulnerabilitySummary": "unresolved"
+  },
   "vulnerabilityAlerts": {
     "description": "Overrides minimumReleaseAge in every package rule, so this is the longest cooldown any rule sets",
     "labels": ["security"],
