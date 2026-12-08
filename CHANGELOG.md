@@ -36,6 +36,8 @@ at an awkward moment.
 - Call `on_progress` as soon as the response headers arrive, so a progress bar can show the resume
   position, and the total if known, right away
   ([#127](https://github.com/chad-loder/pyhaul/pull/127))
+- Declare support for free-threaded Python 3.14 and 3.15, now tested in CI
+  ([#152](https://github.com/chad-loder/pyhaul/issues/152))
 
 ### Bug Fixes
 
@@ -67,7 +69,6 @@ at an awkward moment.
   ([#119](https://github.com/chad-loder/pyhaul/pull/119))
 - Finish short disk writes, so a nearly full disk can't leave a gap in the file
   ([#138](https://github.com/chad-loder/pyhaul/pull/138))
-
 - **requests, niquests, urllib3**: Raise `PartialHaulError`, which allows a retry, when the
   connection is lost during the TLS handshake
   ([#148](https://github.com/chad-loder/pyhaul/issues/148))

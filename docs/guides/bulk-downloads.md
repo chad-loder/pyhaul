@@ -91,6 +91,10 @@ with httpx.Client() as client:
     Create one session per thread, or switch to `niquests.Session`, `httpx.Client`,
     `urllib3.PoolManager`, or `wreq.blocking.Client` — all of which are thread-safe.
 
+pyhaul also supports free-threaded Python 3.14 and 3.15 (`3.14t` and `3.15t`) with the
+clients that advertise support for it: requests, niquests, urllib3, aiohttp and, on 3.14
+only, wreq.
+
 ## Parallel downloads with asyncio
 
 For async clients (`httpx.AsyncClient`, `aiohttp.ClientSession`,
