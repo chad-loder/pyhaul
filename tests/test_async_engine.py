@@ -543,7 +543,6 @@ async def test_no_checkpoint_if_sync_fails_after_connection_loss(
 
     session = AsyncMockSession()
     session.add_response(DroppedResponse(206, {"Content-Range": "bytes 0-9/10", "Content-Length": "10"}))
-    monkeypatch.setattr(async_engine, "datasync", failing_datasync)
     monkeypatch.setattr(_engine_common, "datasync", failing_datasync)
     with pytest.raises(PartialHaulError):
         await async_engine.haul_async(_TEST_URL, session, dest=tmp_path / "out.bin")
@@ -698,7 +697,7 @@ class TestAsyncExecutorOffload:
         import asyncio
         from collections.abc import Callable
 
-        from pyhaul.async_engine import _datasync_and_close, haul_async
+        from pyhaul.async_engine import haul_async
 
         body = b"A" * 200
         session = AsyncMockSession()
@@ -726,7 +725,7 @@ class TestAsyncExecutorOffload:
         assert dest.read_bytes() == body
         assert len(offloaded_fns) >= 2, f"expected >=2 executor calls, got {len(offloaded_fns)}"
         assert _engine_common.flush_dirty in offloaded_fns, "periodic flush should be offloaded"
-        assert _datasync_and_close in offloaded_fns, "final fdatasync+close should be offloaded"
+        assert _engine_common.datasync_and_close in offloaded_fns, "final fdatasync+close should be offloaded"
 
     @pytest.mark.anyio
     async def test_correctness_with_aggressive_flushing(self, tmp_path: Path) -> None:
