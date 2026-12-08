@@ -184,6 +184,7 @@ class AsyncAiohttpAdapter:
     ) -> AsyncGenerator[AsyncTransportResponse]:
         """Open a HEAD request and yield the response."""
         kwargs = _request_options_to_aiohttp_kwargs(options)
+        kwargs.setdefault("allow_redirects", True)  # aiohttp follows them for GET only
         async with (
             map_aiohttp_transport_errors_async(),
             self._session.head(

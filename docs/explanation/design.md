@@ -95,7 +95,7 @@ wrap them internally via a registry of adapter factories. The adapter
 protocol stays small — three methods: [`prepare_headers()`][pyhaul.transport.protocols.TransportSession.prepare_headers]
 (optional policy hook), [`stream_get()`][pyhaul.transport.protocols.TransportSession.stream_get]
 (streaming download), and [`stream_head()`][pyhaul.transport.protocols.TransportSession.stream_head]
-(metadata probe for resume and content-length detection).
+(used only by [`probe()`][pyhaul.probe.probe], never by `haul()`).
 
 ### Request headers
 

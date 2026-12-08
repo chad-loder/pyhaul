@@ -47,6 +47,15 @@ def _parse_range(header: str, content_len: int) -> tuple[int, int] | None:
 class _RedirectFollowHandler(http_server.BaseHTTPRequestHandler):
     """``GET /redirect`` → 302 to ``/final``; ``GET /final`` serves :data:`CONTENT` with Range."""
 
+    def do_HEAD(self) -> None:
+        redirected = self.path.startswith("/final")
+        self.send_response(200 if redirected else 302)
+        if redirected:
+            self.send_header("Content-Length", str(len(CONTENT)))
+        else:
+            self.send_header("Location", "/final")
+        self.end_headers()
+
     def do_GET(self) -> None:
         path = urlparse(self.path).path.rstrip("/") or "/"
         host, port = cast("tuple[str, int]", self.server.server_address)

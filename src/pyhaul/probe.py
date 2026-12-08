@@ -1,8 +1,4 @@
-"""Sync remote metadata probe (HEAD + optional ranged GET).
-
-One :func:`probe` call performs at least one HTTP round-trip (``HEAD``), and may add a
-byte-ranged ``GET`` when ``HEAD`` did not expose everything needed for common shard planners.
-"""
+"""Sync remote metadata probe (HEAD + optional ranged GET)."""
 
 from __future__ import annotations
 
@@ -21,13 +17,23 @@ def probe(
     headers: Mapping[str, str] | None = None,
     options: TransportRequestOptions | None = None,
 ) -> ProbeResult:
-    """Discover static metadata for *url* using the caller's HTTP session.
+    """Look up the size, name and type of a remote file without downloading it.
 
-    The sequence mirrors pypdl-style probing: send ``HEAD``, then — when metadata is still
-    incomplete — ``GET`` with ``Range: bytes=0-0`` and drain the tiny body.
+    You don't need this before :func:`~pyhaul.engine.haul`, which never
+    probes and gets the size from its own response.
 
-    *client* is coerced with the same adapter registry as :func:`~pyhaul.engine.haul`.
-    Transport errors from the underlying HTTP library propagate unwrapped.
+    Sends ``HEAD``, then usually ``GET`` with ``Range: bytes=0-0``, because
+    servers often answer ``HEAD`` incompletely or not at all.  The body is
+    never downloaded, even if the server ignores ``Range``.
+
+    *client* and *headers* work as in :func:`~pyhaul.engine.haul`.  *options*
+    can override the client's timeout, TLS verification and redirect
+    settings for these requests.
+
+    Raises :class:`~pyhaul.UnexpectedStatusError` if the server doesn't
+    offer the file, including for a redirect that the client doesn't follow.
+    All errors from the HTTP library propagate unwrapped, including
+    connection errors.
     """
     transport = coerce_sync_session(client)
     return run_probe_sync(transport, url, headers=headers, options=options)

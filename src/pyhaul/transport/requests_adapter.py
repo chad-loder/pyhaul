@@ -96,6 +96,7 @@ class RequestsAdapter:
     ) -> Generator[TransportResponse]:
         """Open a HEAD request and yield the response."""
         kwargs = request_options_to_requests_like_kwargs(options)
+        kwargs.setdefault("allow_redirects", True)  # requests follows them for GET only
         with map_requests_like_transport_errors(_requests_exceptions):
             resp = self._session.head(str(url), headers=dict(headers), **kwargs)
         try:

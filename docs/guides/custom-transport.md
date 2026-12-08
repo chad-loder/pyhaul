@@ -5,7 +5,7 @@ for, you can write your own. The adapter protocol is intentionally minimal:
 [`prepare_headers()`][pyhaul.transport.protocols.TransportSession.prepare_headers]
 (opt-in policy hook), [`stream_get()`][pyhaul.transport.protocols.TransportSession.stream_get]
 (streaming download), and [`stream_head()`][pyhaul.transport.protocols.TransportSession.stream_head]
-(metadata probe).
+(used only by [`probe()`][pyhaul.probe.probe]).
 
 ## Why the protocol is structured this way
 

@@ -4,11 +4,20 @@ from __future__ import annotations
 
 import gzip
 import hashlib
+import socket
 from typing import TYPE_CHECKING
 
 import pytest
 
-from pyhaul._types import CompleteHaul, HashBuilder, HaulState, PartialHaulError, ServerMisconfiguredError
+from pyhaul._types import (
+    CompleteHaul,
+    HashBuilder,
+    HaulError,
+    HaulState,
+    PartialHaulError,
+    ServerMisconfiguredError,
+    parse_url,
+)
 from pyhaul.checkpoint import LATEST_VERSION, Checkpoint, registry
 from pyhaul.persist import write_atomic
 from tests.conftest import Request, ServerState, deterministic
@@ -485,11 +494,31 @@ def test_body_longer_than_total_length_is_rejected(http: HttpTest) -> None:
 
 def test_probe_does_not_download_body_when_range_is_ignored(http: HttpTest) -> None:
     """The server answers ``Range: bytes=0-0`` with the whole file."""
-    data = deterministic(64 * 1024 * 1024, seed=42)
+    data = deterministic(16 * 1024 * 1024, seed=42)
     http.serve(data).force_200()
 
     assert http.probe().total_length == len(data)
     assert http._state.full_bodies_sent == 0
+
+
+def test_probe_works_when_server_drops_head(http: HttpTest) -> None:
+    def drop_head(req: Request, _state: ServerState) -> None:
+        if req.method == "HEAD":
+            raise ConnectionAbortedError
+
+    http.serve(b"data").before_each(drop_head)
+    result = http.probe()
+    assert result.total_length == 4
+    assert result.head_status_code is None
+
+
+def test_probe_raises_the_clients_own_error(http: HttpTest) -> None:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        http.url = parse_url(f"http://127.0.0.1:{s.getsockname()[1]}/")
+    with pytest.raises(Exception) as ei:
+        http.probe()
+    assert not isinstance(ei.value, HaulError)
 
 
 def test_206_total_length_lie_detected_on_resume(http: HttpTest) -> None:
