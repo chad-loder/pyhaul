@@ -7,6 +7,98 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Released versions are published to PyPI at <https://pypi.org/project/pyhaul/#history>.
 
+## Unreleased
+
+Mostly reliability fixes for edge cases: badly behaved servers, and downloads that are interrupted
+at an awkward moment.
+
+### Behavior Changes
+
+- `on_progress` gets one extra call, with no new bytes, before the first chunk. Callbacks that count
+  calls or divide by `bytes_read` need to allow for it
+  ([#127](https://github.com/chad-loder/pyhaul/pull/127))
+- A strong ETag that changed between attempts raises `PartialHaulError` instead of
+  `ServerMisconfiguredError`, so retry loops handle it
+  ([#117](https://github.com/chad-loder/pyhaul/pull/117))
+- A response with more bytes than the server announced raises `ServerMisconfiguredError` instead of
+  being saved ([#122](https://github.com/chad-loder/pyhaul/pull/122))
+- `probe()` and `probe_async()` raise the HTTP library's own errors instead of `TransportError`, and
+  `UnexpectedStatusError` for anything other than a file
+  ([#128](https://github.com/chad-loder/pyhaul/pull/128))
+- Canceling `haul_async()` waits for the disk step in progress
+  ([#132](https://github.com/chad-loder/pyhaul/pull/132))
+
+### Features
+
+- Call `on_progress` as soon as the response headers arrive, so a progress bar can show the resume
+  position, and the total if known, right away
+  ([#127](https://github.com/chad-loder/pyhaul/pull/127))
+
+### Bug Fixes
+
+#### Badly behaved servers
+
+- Start over when the file changed on a server that ignores `If-Range`, instead of mixing two
+  versions or failing on every retry ([#117](https://github.com/chad-loder/pyhaul/pull/117))
+- Resume when the ETag is unquoted or contains a backslash, a space or non-ASCII bytes
+  ([#120](https://github.com/chad-loder/pyhaul/pull/120))
+- Stop when a server sends more bytes than it announced, and reject absurd lengths
+  ([#122](https://github.com/chad-loder/pyhaul/pull/122))
+- Download empty files from servers that answer `416`, such as GitHub Pages, S3 and Google Cloud
+  Storage. S3 and Google Cloud Storage need a second attempt
+  ([#126](https://github.com/chad-loder/pyhaul/pull/126),
+  [#129](https://github.com/chad-loder/pyhaul/pull/129))
+- Make `probe()` work when `HEAD` fails or reports the wrong size, and never download the whole file
+  when the server ignores `Range` ([#122](https://github.com/chad-loder/pyhaul/pull/122),
+  [#128](https://github.com/chad-loder/pyhaul/pull/128))
+- Return `None` for malformed `Retry-After` values instead of raising
+  ([#136](https://github.com/chad-loder/pyhaul/pull/136))
+- **wreq**: Raise `PartialHaulError`, which allows a retry, when the server hangs up without
+  answering ([#134](https://github.com/chad-loder/pyhaul/pull/134))
+
+#### Resuming and crash safety
+
+- Resume when the checkpoint header needs no padding. Downloads of 256 MiB to 4 GiB from nginx
+  always restarted from the beginning ([#110](https://github.com/chad-loder/pyhaul/pull/110))
+- Keep `.part` and its checkpoint consistent if the process is killed at any point
+  ([#119](https://github.com/chad-loder/pyhaul/pull/119))
+- Finish short disk writes, so a nearly full disk can't leave a gap in the file
+  ([#138](https://github.com/chad-loder/pyhaul/pull/138))
+
+#### Threads, async and Windows
+
+- Close `.part` only once after a lost connection. The second close could close a file or socket
+  that another thread had just opened ([#143](https://github.com/chad-loder/pyhaul/pull/143))
+- Never save an async checkpoint after a failed disk sync
+  ([#143](https://github.com/chad-loder/pyhaul/pull/143))
+- Clean up fully when `haul_async()` is canceled, without leaving disk work running
+  ([#132](https://github.com/chad-loder/pyhaul/pull/132),
+  [#145](https://github.com/chad-loder/pyhaul/pull/145))
+- Replace an existing destination file on Windows instead of failing at the end of the download
+  ([#140](https://github.com/chad-loder/pyhaul/pull/140))
+
+### Documentation
+
+- Document `probe()`, and say that `haul()` doesn't need it
+  ([#128](https://github.com/chad-loder/pyhaul/pull/128))
+- Explain that progress can move backward between retries
+  ([#127](https://github.com/chad-loder/pyhaul/pull/127))
+- Limit how long the retry examples wait when a server sends a very long `Retry-After`
+  ([#136](https://github.com/chad-loder/pyhaul/pull/136))
+
+### Continuous Integration
+
+- Test requests and urllib3 without niquests, which replaces urllib3 with a fork
+  ([#123](https://github.com/chad-loder/pyhaul/pull/123))
+- Update publishing tools with known vulnerabilities
+  ([#115](https://github.com/chad-loder/pyhaul/pull/115))
+- Run the publish jobs on Ubuntu 24.04 ([#146](https://github.com/chad-loder/pyhaul/pull/146))
+- Pin the Renovate image, enforce its 14-day cooldown and drop semgrep
+  ([#111](https://github.com/chad-loder/pyhaul/pull/111),
+  [#112](https://github.com/chad-loder/pyhaul/pull/112),
+  [#113](https://github.com/chad-loder/pyhaul/pull/113),
+  [#141](https://github.com/chad-loder/pyhaul/pull/141))
+
 <!-- version list -->
 
 ## v1.0.0 (2026-10-15) — [Release](https://github.com/chad-loder/pyhaul/releases/tag/v1.0.0) · [PyPI](https://pypi.org/project/pyhaul/1.0.0)
