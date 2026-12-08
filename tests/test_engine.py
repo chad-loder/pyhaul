@@ -130,6 +130,22 @@ def _make_416_response(total: int, etag: str = '"test"') -> MockResponse:
 # ---------------------------------------------------------------------------
 
 
+class TestDiskWrites:
+    def test_short_writes_are_continued(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        from pyhaul.engine import haul
+
+        body = bytes(range(100))
+        session = MockSession()
+        session.add_response(_make_206_response(body, start=0, total=len(body)))
+        real_write = os.write
+        monkeypatch.setattr(os, "write", lambda fd, data: real_write(fd, bytes(data)[:7]))
+
+        dest = tmp_path / "out.bin"
+        haul(_TEST_URL, session, dest=dest)
+
+        assert dest.read_bytes() == body
+
+
 class TestFreshDownload206KnownTotal:
     def test_complete_download(self, tmp_path: Path) -> None:
         from pyhaul.engine import haul
