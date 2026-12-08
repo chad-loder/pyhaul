@@ -1996,6 +1996,10 @@ does not create its own connections.</p>
 <li>pyhaul sets <code>auto_decompress=False</code> on the request to ensure raw bytes for
   accurate resume.</li>
 <li>TLS certificate errors map to <code>TransportTLSError</code>.</li>
+<li>By default aiohttp gives each request 5 minutes in total, including the body.
+  When that runs out, pyhaul raises <code>PartialHaulError</code> and the next call resumes.
+  To allow longer requests, create the session with
+  <code>timeout=aiohttp.ClientTimeout(total=None, sock_connect=30, sock_read=60)</code>.</li>
 </ul>
 <h3 id="wreq">wreq<a class="headerlink" href="#wreq" title="Permanent link">&para;</a></h3>
 <ul>
