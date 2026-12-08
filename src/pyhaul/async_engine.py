@@ -24,7 +24,7 @@ import functools
 import inspect
 import logging
 import os
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from http import HTTPStatus
 from pathlib import Path
 
@@ -96,6 +96,32 @@ def _flush_dirty_and_close(fd: int, plan: StreamPlan, prep: PrepareHaul) -> None
             os.close(fd)
 
 
+async def _in_thread[*Ts, T](
+    fn: Callable[[*Ts], T],
+    *args: *Ts,
+    undo: Callable[[T], object] | None = None,
+) -> T:
+    """Run blocking *fn* in a worker thread, and wait for it to end even if canceled.
+
+    A thread can't be interrupted.  Returning early would leave it changing
+    files that the error path, or the caller's next attempt, also uses.
+
+    Cancellation is raised once *fn* has ended, after passing its result to *undo*.
+    """
+    future = asyncio.get_running_loop().run_in_executor(None, fn, *args)
+    canceled: asyncio.CancelledError | None = None
+    while not future.done():
+        try:
+            await asyncio.wait([future])
+        except asyncio.CancelledError as exc:
+            canceled = exc
+    if canceled is None:
+        return future.result()
+    if future.exception() is None and undo is not None:
+        undo(future.result())
+    raise canceled
+
+
 async def _maybe_await_progress(cb: AsyncProgressCallback, state: HaulState) -> None:
     out = cb(state)
     if inspect.isawaitable(out):
@@ -139,16 +165,15 @@ async def haul_async(  # noqa: C901, PLR0912, PLR0915 — stream loop + transpor
     arrive (the ``.part`` and ``.part.ctrl`` files remain on disk for
     the next call to resume from).  Transport errors from the
     underlying HTTP library propagate unwrapped.
+
+    Canceling waits for disk work in progress to end, so that a new call
+    for the same *dest* is safe as soon as this one has been canceled.
     """
     if state is None:
         state = HaulState()
     transport = coerce_async_session(client)
 
-    loop = asyncio.get_running_loop()
-    prep = await loop.run_in_executor(
-        None,
-        functools.partial(prepare_haul, url, dest, user_headers=headers),
-    )
+    prep = await _in_thread(functools.partial(prepare_haul, url, dest, user_headers=headers))
 
     prepare_fn = getattr(transport, "prepare_headers", None)
     final_headers = prepare_fn(prep.merged_headers) if prepare_fn else prep.merged_headers
@@ -157,16 +182,7 @@ async def haul_async(  # noqa: C901, PLR0912, PLR0915 — stream loop + transpor
         async with transport.stream_get(prep.parsed_url, headers=final_headers) as resp:
             # 416 → _on_416 may SHA-hash multi-GB .part files before finalize — offload.
             if resp.status_code == HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE:
-                action = await loop.run_in_executor(
-                    None,
-                    functools.partial(
-                        handle_response,
-                        resp.status_code,
-                        resp.headers,
-                        prep,
-                        state,
-                    ),
-                )
+                action = await _in_thread(handle_response, resp.status_code, resp.headers, prep, state)
             else:
                 action = handle_response(resp.status_code, resp.headers, prep, state)
 
@@ -180,10 +196,7 @@ async def haul_async(  # noqa: C901, PLR0912, PLR0915 — stream loop + transpor
                 "Beginning response body stream",
                 extra={"pyhaul_part_path": str(prep.part_path)},
             )
-            fd = await loop.run_in_executor(
-                None,
-                functools.partial(open_part_file, plan, prep.part_path),
-            )
+            fd = await _in_thread(open_part_file, plan, prep.part_path, undo=os.close)
             # Once True, the executor finalizer owns *fd* and is solely
             # responsible for closing it.  ``finally`` below may call
             # ``_flush_dirty_and_close`` if the stream exits without a finisher—
@@ -203,52 +216,31 @@ async def haul_async(  # noqa: C901, PLR0912, PLR0915 — stream loop + transpor
                     state.hashes = plan.hb.completed_hashes.copy()
 
                     if plan.bytes_since_flush >= flush_every:
-                        await loop.run_in_executor(None, _sync_flush, fd, plan, prep)
+                        await _in_thread(_sync_flush, fd, plan, prep)
                         plan.bytes_since_flush = 0
 
                     if on_progress is not None:
                         await _maybe_await_progress(on_progress, state)
             except TransportError as exc:
                 fd_finalized_by_executor = True
-                await loop.run_in_executor(
-                    None,
-                    _flush_dirty_and_close,
-                    fd,
-                    plan,
-                    prep,
-                )
+                await _in_thread(_flush_dirty_and_close, fd, plan, prep)
                 raise PartialHaulError("connection lost during stream") from exc
             except asyncio.CancelledError:
                 # Persist bytes written since the last periodic flush so cancel-resume
                 # matches abrupt-exit checkpoint semantics.
                 fd_finalized_by_executor = True
-                await loop.run_in_executor(
-                    None,
-                    _flush_dirty_and_close,
-                    fd,
-                    plan,
-                    prep,
-                )
+                await _in_thread(_flush_dirty_and_close, fd, plan, prep)
                 raise
             else:
                 # Normal stream end: final datasync + close on the executor thread.
                 fd_finalized_by_executor = True
-                await loop.run_in_executor(None, _datasync_and_close, fd)
+                await _in_thread(_datasync_and_close, fd)
             finally:
                 if not fd_finalized_by_executor:
-                    await loop.run_in_executor(
-                        None,
-                        _flush_dirty_and_close,
-                        fd,
-                        plan,
-                        prep,
-                    )
+                    await _in_thread(_flush_dirty_and_close, fd, plan, prep)
                     fd_finalized_by_executor = True
 
-            return await loop.run_in_executor(
-                None,
-                functools.partial(after_stream, plan, prep, state),
-            )
+            return await _in_thread(after_stream, plan, prep, state)
     except TransportConnectionError as ce:
         raise PartialHaulError("connection error") from ce
     except TransportError as te:
