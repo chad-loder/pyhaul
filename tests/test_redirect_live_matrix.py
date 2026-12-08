@@ -14,8 +14,10 @@ import pytest
 
 from pyhaul._types import CompleteHaul, UnexpectedStatusError, Url
 from pyhaul.async_engine import haul_async
+from pyhaul.async_probe import probe_async
 from pyhaul.engine import haul
-from tests.live_backends import LIVE_ASYNC_BACKENDS, LIVE_BACKENDS, close_native
+from pyhaul.probe import probe
+from tests.live_backends import LIVE_ASYNC_BACKENDS, LIVE_BACKENDS, close_native, make_native
 from tests.redirect_support import (
     PinnedRedirectAsyncTransport,
     async_native_session,
@@ -57,6 +59,32 @@ def test_sync_redirect_follow_setting(
             assert "redirect" in ctx.value.reason.lower()
     finally:
         close_native(native)
+
+
+@pytest.mark.parametrize("backend", ["requests", "niquests"])
+def test_probe_head_follows_redirects_by_default(redirect_server_url: tuple[Url, bytes], backend: str) -> None:
+    pytest.importorskip(backend)
+    url, expected_body = redirect_server_url
+    native = make_native(backend)
+    try:
+        result = probe(url, native)
+    finally:
+        close_native(native)
+    assert result.head_status_code == 200
+    assert result.total_length == len(expected_body)
+
+
+@pytest.mark.parametrize("backend", ["aiohttp", "niquests"])
+@pytest.mark.anyio
+async def test_probe_async_head_follows_redirects_by_default(
+    redirect_server_url: tuple[Url, bytes], backend: str
+) -> None:
+    pytest.importorskip(backend)
+    url, expected_body = redirect_server_url
+    async with async_native_session(backend) as native:
+        result = await probe_async(url, native)
+    assert result.head_status_code == 200
+    assert result.total_length == len(expected_body)
 
 
 @pytest.mark.parametrize("allow_redirects", [True, False])

@@ -243,6 +243,11 @@ def handle_response(
     if status == HTTPStatus.OK:
         return _plan_200(headers, prep, state, resp_etag=resp_etag, content_type=resp_ct)
 
+    raise unexpected_status(status, headers)
+
+
+def unexpected_status(status: int, headers: TransportHeaders) -> UnexpectedStatusError:
+    """Build the error for a *status* that can't be downloaded, explaining unfollowed redirects."""
     if status in _REDIRECT_STATUSES:
         loc = (headers.get("Location") or "").strip()
         if loc:
@@ -255,9 +260,9 @@ def handle_response(
                 f"The server responded with HTTP {status} with a redirect to another URL, "
                 "but redirects were not followed, so the download never reached the final resource."
             )
-        raise UnexpectedStatusError(status, headers, reason=reason)
+        return UnexpectedStatusError(status, headers, reason=reason)
 
-    raise UnexpectedStatusError(status, headers)
+    return UnexpectedStatusError(status, headers)
 
 
 def _resource_change(prep: PrepareHaul, *, length: int | None, etag: ETag) -> str:

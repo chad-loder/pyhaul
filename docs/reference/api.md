@@ -10,6 +10,27 @@
     options:
       heading_level: 3
 
+## Probe functions
+
+Optional: `haul()` never needs a probe. See
+[Look up a file without downloading it](../quickstart.md#look-up-a-file-without-downloading-it).
+
+::: pyhaul.probe.probe
+    options:
+      heading_level: 3
+
+::: pyhaul.async_probe.probe_async
+    options:
+      heading_level: 3
+
+::: pyhaul._types.ProbeResult
+    options:
+      heading_level: 3
+
+::: pyhaul.transport.types.TransportRequestOptions
+    options:
+      heading_level: 3
+
 ## Types
 
 ::: pyhaul._types.AsyncProgressCallback

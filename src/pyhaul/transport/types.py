@@ -15,10 +15,9 @@ __all__ = ["TransportHeaders", "TransportRequestOptions"]
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class TransportRequestOptions:
-    """Per-request knobs forwarded by adapters to the underlying client.
+    """Per-request settings that adapters pass to the HTTP client.
 
-    Mirrors what :class:`pyhaul.downloader.PieceDownloader` threads through
-    ``_request_kwargs()`` today. ``None`` means "do not pass; use client default".
+    ``None`` means "use the client's default".
     """
 
     timeout: float | tuple[float, float] | None = None

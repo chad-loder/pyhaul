@@ -145,6 +145,24 @@ position the download resumes from. Your progress bar needs no extra request.
     `None`. Read both from `state` on every call instead of remembering the
     first total or the highest position.
 
+## Look up a file without downloading it
+
+Most programs don't need this. `haul()` never probes, and a progress bar gets
+the size from `on_progress`. Use [`probe()`][pyhaul.probe.probe] when you need
+to know something *before* you start, such as whether the file fits on disk or
+what to name it:
+
+```python
+from pyhaul import probe
+
+info = probe("https://example.com/big.zip", client)
+print(info.total_length, info.content_type, info.content_disposition)
+```
+
+It costs one or two extra requests. The values are what the server claims, and
+the file can change before you download it, so treat them as hints.
+[`probe_async()`][pyhaul.async_probe.probe_async] does the same for async clients.
+
 ## Use the CLI
 
 pyhaul also works as a command-line tool for quick smoke tests:

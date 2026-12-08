@@ -131,20 +131,23 @@ class ServerMeta:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class ProbeResult:
-    """Structured remote metadata from :func:`~pyhaul.probe.probe` / :func:`~pyhaul.async_probe.probe_async`.
+    """Remote file metadata from :func:`~pyhaul.probe.probe` / :func:`~pyhaul.async_probe.probe_async`.
 
-    The probe sequence mirrors common CDN/origin behavior: send ``HEAD``, then — when
-    metadata is still incomplete — issue ``GET`` with ``Range: bytes=0-0`` (see pypdl-style
-    discovery). Values are best-effort hints for planners (concurrent range shards,
-    progress UI); they are not a substitute for download-time validation.
+    Everything here is what the server claims, and the file can change before
+    you download it.  Treat the values as hints.
     """
 
     url: Url
+    """The URL you passed, not the one after redirects."""
+
     status_code: int
-    """HTTP status from the response that supplied the merged snapshot (usually GET)."""
+    """Status of the ``GET``, or of the ``HEAD`` if no ``GET`` was needed.
+
+    200, 206, or 416 for an empty file.
+    """
 
     total_length: int | None
-    """Total entity length when inferable from ``Content-Length`` or ``Content-Range``."""
+    """File size in bytes, or ``None`` if the server doesn't say."""
 
     etag: ETag
     last_modified: str
@@ -153,10 +156,18 @@ class ProbeResult:
     """Raw ``Content-Disposition`` field value, if any."""
 
     accept_ranges_bytes: bool
-    """True when ``Accept-Ranges: bytes`` is advertised."""
+    """Whether the server honored the ranged ``GET``.
+
+    If it had no bytes to send, or no ``GET`` was needed, whether it sent
+    ``Accept-Ranges: bytes``.
+    """
 
     head_attempted: bool
+    """Always ``True``."""
+
     head_status_code: int | None
+    """Status of the ``HEAD``, or ``None`` if the request failed."""
+
     ranged_get_used: bool
 
     @property

@@ -112,6 +112,7 @@ class NiquestsAdapter:
     ) -> Generator[TransportResponse]:
         """Open a HEAD request and yield the response."""
         kwargs = request_options_to_requests_like_kwargs(options)
+        kwargs.setdefault("allow_redirects", True)  # niquests follows them for GET only
         with map_requests_like_transport_errors(_niquests_exceptions):
             resp = self._session.head(url, headers=dict(headers), **kwargs)
         try:
@@ -234,6 +235,7 @@ class AsyncNiquestsAdapter:
     ) -> AsyncGenerator[AsyncTransportResponse]:
         """Open a HEAD request and yield the response."""
         kwargs = request_options_to_requests_like_kwargs(options)
+        kwargs.setdefault("allow_redirects", True)  # niquests follows them for GET only
         with map_requests_like_transport_errors(_niquests_exceptions):
             resp = await self._session.head(url, headers=dict(headers), **kwargs)
         try:

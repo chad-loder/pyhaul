@@ -164,6 +164,48 @@ def test_probe_sync_unexpected_status_raises() -> None:
     assert ei.value.status_code == 404
 
 
+@pytest.mark.parametrize("status", [204, 302, 304])
+def test_probe_rejects_status_without_a_file(status: int) -> None:
+    t = FakeSyncTransport(_Resp(200, {"Content-Length": "5"}), _Resp(status, {"Location": "/x"}))
+    with pytest.raises(UnexpectedStatusError) as ei:
+        run_probe_sync(t, _URL, headers=None, options=None)
+    assert ei.value.status_code == status
+
+
+@pytest.mark.parametrize("content_range", [{"Content-Range": "bytes */0"}, {}], ids=["with-length", "bare"])
+def test_probe_empty_file_answered_with_416(content_range: dict[str, str]) -> None:
+    head = _Resp(200, {"Content-Length": "0", "Content-Type": "text/csv"})
+    t = FakeSyncTransport(head, _Resp(416, {"Content-Type": "application/xml", **content_range}))
+    r = run_probe_sync(t, _URL, headers=None, options=None)
+    assert r.total_length == 0
+    assert r.content_type == "text/csv"
+
+
+def test_probe_bare_416_for_nonempty_file_raises() -> None:
+    t = FakeSyncTransport(_Resp(200, {"Content-Length": "5"}), _Resp(416, {}))
+    with pytest.raises(UnexpectedStatusError):
+        run_probe_sync(t, _URL, headers=None, options=None)
+
+
+def test_probe_ignores_zero_length_head_when_get_has_a_body() -> None:
+    t = FakeSyncTransport(_Resp(200, {"Content-Length": "0"}), _Resp(200, {}, body=b"data"))
+    assert run_probe_sync(t, _URL, headers=None, options=None).total_length is None
+
+
+@pytest.mark.parametrize(
+    ("get", "supported"),
+    [
+        (_Resp(206, {"Content-Range": "bytes 0-0/9", "Content-Length": "1"}, body=b"x"), True),
+        (_Resp(200, {"Content-Length": "9", "Accept-Ranges": "bytes"}), False),
+    ],
+    ids=["honored", "ignored"],
+)
+def test_probe_range_support_comes_from_the_get(get: _Resp, supported: bool) -> None:
+    r = run_probe_sync(FakeSyncTransport(_Resp(405, {}), get), _URL, headers=None, options=None)
+    assert r.supports_concurrent_byte_ranges is supported
+    assert r.total_length == 9
+
+
 @pytest.mark.anyio
 async def test_probe_async_range_followup() -> None:
     head = _Resp(200, {})
