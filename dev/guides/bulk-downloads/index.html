@@ -1284,6 +1284,9 @@ session:</p>
 Create one session per thread, or switch to <code>niquests.Session</code>, <code>httpx.Client</code>,
 <code>urllib3.PoolManager</code>, or <code>wreq.blocking.Client</code> — all of which are thread-safe.</p>
 </div>
+<p>pyhaul also supports free-threaded Python 3.14 and 3.15 (<code>3.14t</code> and <code>3.15t</code>) with the
+clients that advertise support for it: requests, niquests, urllib3, aiohttp and, on 3.14
+only, wreq.</p>
 <h2 id="parallel-downloads-with-asyncio">Parallel downloads with asyncio<a class="headerlink" href="#parallel-downloads-with-asyncio" title="Permanent link">&para;</a></h2>
 <p>For async clients (<code>httpx.AsyncClient</code>, <code>aiohttp.ClientSession</code>,
 <code>niquests.AsyncSession</code>, <code>wreq.Client</code>), use <code>asyncio.TaskGroup</code> or <code>asyncio.gather</code>:</p>
