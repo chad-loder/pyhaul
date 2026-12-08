@@ -179,6 +179,10 @@ def prepare_haul(
             )
 
     merged = merge_headers(dict(user_headers or {}), {**DEFAULT_HEADERS, **req_hdrs})
+    if cp and request_byte == 0 and cp.reported_length == 0:
+        # The last answer was a 416 without a length, which is what S3 sends for an
+        # empty file. Removed after merging, so that a caller's Range can't replace it.
+        del merged["Range"]
     th = TransportHeaders.from_mapping(merged)
 
     logger.debug(
@@ -280,9 +284,12 @@ def _resource_change(prep: PrepareHaul, *, length: int | None, etag: ETag) -> st
     return "" if same else f"ETag was {stored}, now {etag or 'missing'}"
 
 
-def _restart(prep: PrepareHaul, state: HaulState, reason: str) -> NoReturn:
-    """Reset the checkpoint so that the next call starts at byte 0."""
-    _reset_checkpoint(prep.ctrl_path, prep.start, prep.block_size)
+def _restart(prep: PrepareHaul, state: HaulState, reason: str, *, maybe_empty: bool = False) -> NoReturn:
+    """Reset the checkpoint so that the next call starts at byte 0.
+
+    *maybe_empty* makes that call leave out ``Range``.
+    """
+    _reset_checkpoint(prep.ctrl_path, prep.start, prep.block_size, reported_length=0 if maybe_empty else None)
     state.valid_length = 0
     state.hashes = []
     raise PartialHaulError(f"{reason} — checkpoint reset")
@@ -300,7 +307,9 @@ def _on_416(
 
     If the server confirms the local cursor matches the resource length, the
     file is already complete — finalize and return.  Otherwise reset
-    the checkpoint and raise :class:`PartialHaulError`.
+    the checkpoint and raise :class:`PartialHaulError`.  Without a
+    ``Content-Range`` the file may be empty, but only a 200 can prove it, so
+    the next call leaves out ``Range``.
     """
     cr_raw = headers.get("Content-Range")
     if cr_raw:
@@ -330,7 +339,7 @@ def _on_416(
                 t0=prep.t0,
             )
 
-    _restart(prep, state, "416 Range Not Satisfiable")
+    _restart(prep, state, "416 Range Not Satisfiable", maybe_empty=not cr_raw)
 
 
 def _plan_206(
@@ -611,7 +620,7 @@ def finalize(
     )
 
 
-def _reset_checkpoint(ctrl_path: Path, start: int, block_size: int) -> None:
+def _reset_checkpoint(ctrl_path: Path, start: int, block_size: int, *, reported_length: int | None = None) -> None:
     ctrl_path.parent.mkdir(parents=True, exist_ok=True)
     cp = Checkpoint(
         version=LATEST_VERSION,
@@ -622,7 +631,7 @@ def _reset_checkpoint(ctrl_path: Path, start: int, block_size: int) -> None:
         block_size=block_size,
         hashes=[],
         tail_hash=None,
-        reported_length=None,
+        reported_length=reported_length,
     )
     write_atomic(ctrl_path, registry.dump(cp))
 

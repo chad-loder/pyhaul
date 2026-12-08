@@ -104,7 +104,8 @@ Supported Tags:
   ``*``; no quotes if the server sent none. ``<opaque>`` has no escapes: a
   backslash is an ordinary character. Header bytes that the HTTP client could
   not decode as UTF-8 are stored as is)
-- `2`: Reported length (64-bit unsigned integer — server-claimed full size)
+- `2`: Reported length (64-bit unsigned integer — server-claimed full size;
+  `0` with no saved bytes means the file may be empty, so the next request has no `Range`)
 - `3`: Tail Hash (32-byte SHA-256 binary digest of the current partial block)
 
 ### 3.4. Hashes Payload

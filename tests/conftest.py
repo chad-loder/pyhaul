@@ -85,6 +85,7 @@ class ServerState:
     exact_if_range_enabled: bool = False
     if_range_headers: list[str | None] = field(default_factory=list[str | None])
     full_bodies_sent: int = 0
+    omit_416_content_range: bool = False
 
     before_each: BeforeEach | None = None
     request_counter: int = 0
@@ -359,8 +360,9 @@ def _make_handler(state: ServerState) -> type[_http_server.BaseHTTPRequestHandle
 
         def _send_416(self, snap: _Snapshot) -> None:
             self.send_response(416)
-            self.send_header("Content-Range", f"bytes */{len(snap.content)}")
-            self.send_header("ETag", snap.etag)
+            if not state.omit_416_content_range:
+                self.send_header("Content-Range", f"bytes */{len(snap.content)}")
+                self.send_header("ETag", snap.etag)
             self.end_headers()
 
         def log_message(self, format: str, *args: object) -> None:
