@@ -7,9 +7,9 @@ Every sync client (niquests, requests, httpx, urllib3, wreq) and async client
 ``PYHAUL_LIVE_MATRIX=reduced`` keeps one third of the backends, chosen by
 ``(rotation index + OS index + Python index) % 3``. Python 3.14 is the
 primary version: CI runs it full on Linux and macOS, and the Python index
-skips it, so 3.12, 3.13 and 3.15 take indexes 0, 1 and 2. Those three
-versions and three OSes form a Latin square: across them on one OS, or
-across the three OSes on one of them, every backend runs exactly once.
+skips it, so 3.12, 3.13 and 3.15 take indexes 0, 1 and 2. Across those
+three versions on one OS, every backend runs exactly once. macOS runs
+only 3.14.
 CI sets ``reduced`` on every row except the full Linux and macOS 3.14 rows.
 """
 

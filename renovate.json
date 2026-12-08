@@ -49,7 +49,6 @@
       "datasourceTemplate": "docker"
     }
   ],
-  "schedule": ["* 0-4 * * 1"],
   "timezone": "Etc/UTC",
   "prCreation": "not-pending",
   "internalChecksFilter": "strict",
