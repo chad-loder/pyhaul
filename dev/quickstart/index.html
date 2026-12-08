@@ -421,6 +421,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#look-up-a-file-without-downloading-it" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Look up a file without downloading it
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#use-the-cli" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1117,6 +1128,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#look-up-a-file-without-downloading-it" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Look up a file without downloading it
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#use-the-cli" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1289,9 +1311,26 @@ over: <code>valid_length</code> drops to 0, and <code>reported_length</code> can
 <code>None</code>. Read both from <code>state</code> on every call instead of remembering the
 first total or the highest position.</p>
 </div>
+<h2 id="look-up-a-file-without-downloading-it">Look up a file without downloading it<a class="headerlink" href="#look-up-a-file-without-downloading-it" title="Permanent link">&para;</a></h2>
+<p>Most programs don't need this. <code>haul()</code> never probes, and a progress bar gets
+the size from <code>on_progress</code>. Use <a class="autorefs autorefs-internal" title="            pyhaul.probe.probe(url: str, client: object, *, headers: Mapping[str, str] | None = None, options: TransportRequestOptions | None = None) -> ProbeResult" href="../reference/api/#pyhaul.probe.probe"><code>probe()</code></a> when you need
+to know something <em>before</em> you start, such as whether the file fits on disk or
+what to name it:</p>
+<div class="python highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">pyhaul</span><span class="w"> </span><span class="kn">import</span> <span class="n">probe</span>
+<a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a>
+<a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a><span class="n">info</span> <span class="o">=</span> <span class="n">probe</span><span class="p">(</span><span class="s2">"https://example.com/big.zip"</span><span class="p">,</span> <span class="n">client</span><span class="p">)</span>
+<a id="__codelineno-10-4" name="__codelineno-10-4" href="#__codelineno-10-4"></a><span class="nb">print</span><span class="p">(</span><span class="n">info</span><span class="o">.</span><span class="n">total_length</span><span class="p">,</span> <span class="n">info</span><span class="o">.</span><span class="n">content_type</span><span class="p">,</span> <span class="n">info</span><span class="o">.</span><span class="n">content_disposition</span><span class="p">)</span>
+</code></pre></div>
+<p>It costs one or two extra requests. The values are what the server claims, and
+the file can change before you download it, so treat them as hints.
+<a class="autorefs autorefs-internal" title="            pyhaul.async_probe.probe_async(url: str, client: object, *, headers: Mapping[str, str] | None = None, options: TransportRequestOptions | None = None) -> ProbeResult
+
+  
+      async
+  " href="../reference/api/#pyhaul.async_probe.probe_async"><code>probe_async()</code></a> does the same for async clients.</p>
 <h2 id="use-the-cli">Use the CLI<a class="headerlink" href="#use-the-cli" title="Permanent link">&para;</a></h2>
 <p>pyhaul also works as a command-line tool for quick smoke tests:</p>
-<div class="bash highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a>python<span class="w"> </span>-m<span class="w"> </span>pyhaul<span class="w"> </span>-o<span class="w"> </span>big.zip<span class="w"> </span>https://example.com/big.zip
+<div class="bash highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a>python<span class="w"> </span>-m<span class="w"> </span>pyhaul<span class="w"> </span>-o<span class="w"> </span>big.zip<span class="w"> </span>https://example.com/big.zip
 </code></pre></div>
 <p>The CLI handles retries automatically (up to 20 attempts with exponential
 backoff). See <a href="../reference/cli/">CLI Reference</a> for all options. Note that

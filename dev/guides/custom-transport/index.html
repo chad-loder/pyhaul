@@ -1203,7 +1203,7 @@ for, you can write your own. The adapter protocol is intentionally minimal:
 <a class="autorefs autorefs-internal" title="            prepare_headers(headers: TransportHeaders) -> TransportHeaders" href="../../reference/api/#pyhaul.transport.protocols.TransportSession.prepare_headers"><code>prepare_headers()</code></a>
 (opt-in policy hook), <a class="autorefs autorefs-internal" title="            stream_get(url: Url, *, headers: Mapping[str, str], options: TransportRequestOptions | None = None) -> AbstractContextManager[TransportResponse]" href="../../reference/api/#pyhaul.transport.protocols.TransportSession.stream_get"><code>stream_get()</code></a>
 (streaming download), and <a class="autorefs autorefs-internal" title="            stream_head(url: Url, *, headers: Mapping[str, str], options: TransportRequestOptions | None = None) -> AbstractContextManager[TransportResponse]" href="../../reference/api/#pyhaul.transport.protocols.TransportSession.stream_head"><code>stream_head()</code></a>
-(metadata probe).</p>
+(used only by <a class="autorefs autorefs-internal" title="            pyhaul.probe.probe(url: str, client: object, *, headers: Mapping[str, str] | None = None, options: TransportRequestOptions | None = None) -> ProbeResult" href="../../reference/api/#pyhaul.probe.probe"><code>probe()</code></a>).</p>
 <h2 id="why-the-protocol-is-structured-this-way">Why the protocol is structured this way<a class="headerlink" href="#why-the-protocol-is-structured-this-way" title="Permanent link">&para;</a></h2>
 <p>pyhaul needs very little from an HTTP client: a streaming GET for downloads,
 a HEAD request for metadata probes, and an optional header hook. No connection
