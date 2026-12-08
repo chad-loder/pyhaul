@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import gzip
+import hashlib
 from typing import TYPE_CHECKING
 
 import pytest
@@ -150,11 +151,52 @@ def test_200_truncation_restarts_from_zero(http: HttpTest) -> None:
 
 
 # ---------------------------------------------------------------------------
+# Pathology 2c: ETag length that leaves no padding in the checkpoint
+# ---------------------------------------------------------------------------
+
+
+def test_resume_with_nginx_etag_continues_from_cursor(http: HttpTest) -> None:
+    """nginx ETags for files from 256 MiB to 4 GiB are 19 characters, quotes
+    included, so the checkpoint needs no alignment padding.  Resume must
+    request the remaining bytes, not start over."""
+    data = deterministic(4 * 1024, seed=7)
+    half = len(data) // 2
+    etag = '"6b0ef1f0-4f754000"'
+
+    http.serve(data).set_etag(etag)
+    http.part_path.parent.mkdir(parents=True, exist_ok=True)
+    http.part_path.write_bytes(data[:half])
+    _write_synthetic_ctrl(
+        http, valid_length=half, extent=len(data), etag=etag, tail_hash=hashlib.sha256(data[:half]).digest()
+    )
+
+    ranges: list[tuple[int, int] | None] = []
+
+    def record_range(req: Request, _state: ServerState) -> None:
+        ranges.append(req.range)
+
+    http.before_each(record_range)
+
+    result = http.haul()
+    assert isinstance(result, CompleteHaul)
+    assert ranges == [(half, len(data) - 1)]
+    assert result.sha256 == _get_expected_hash(data)
+    assert http.output == data
+
+
+# ---------------------------------------------------------------------------
 # Pathology 3: Resume after server file shrank → 416
 # ---------------------------------------------------------------------------
 
 
-def _write_synthetic_ctrl(http: HttpTest, *, valid_length: int, extent: int, etag: str = "test-etag") -> None:
+def _write_synthetic_ctrl(
+    http: HttpTest,
+    *,
+    valid_length: int,
+    extent: int,
+    etag: str = "test-etag",
+    tail_hash: bytes | None = None,
+) -> None:
     """Stage a .ctrl as if a prior haul wrote ``valid_length`` bytes."""
     from pyhaul.etag import parse_etag
 
@@ -166,6 +208,7 @@ def _write_synthetic_ctrl(http: HttpTest, *, valid_length: int, extent: int, eta
         etag=parse_etag(etag),
         block_size=8 * 1024 * 1024,
         hashes=[],
+        tail_hash=tail_hash,
         reported_length=extent,
     )
     http.ctrl_path.parent.mkdir(parents=True, exist_ok=True)

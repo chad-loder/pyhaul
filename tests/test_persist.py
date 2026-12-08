@@ -99,6 +99,42 @@ class TestRoundTrip:
         assert restored.hashes == hashes
         assert restored == cp
 
+    @pytest.mark.parametrize("reported_length", [104857600, None])
+    @pytest.mark.parametrize("etag_length", range(1, 9))
+    def test_tail_hash_at_every_alignment(self, etag_length: int, reported_length: int | None) -> None:
+        """Eight consecutive ETag lengths cover every padding size, including none."""
+        cp = _make_checkpoint(
+            etag=ETag.from_canonical("x" * etag_length),
+            hashes=[b"h" * 32],
+            tail_hash=b"t" * 32,
+            reported_length=reported_length,
+        )
+        raw = registry.dump(cp)
+        header_size = int.from_bytes(raw[6:8], "little")
+        assert header_size % 8 == 0
+        assert registry.load(raw) == cp
+
+    def test_loads_stray_tail_hash_written_by_1_0_0(self) -> None:
+        """pyhaul 1.0.0 wrote a second tail hash, without a CRC, after the padding.
+
+        This file has no padding, so the stray copy directly follows the valid records.
+        """
+        raw = bytes.fromhex(
+            "4841554c01009b00000090000000000000008000000000000040754f000000000000000000000000"
+            "0113002236623065663166302d346637353430303022c4af91aa0208000040754f000000004a6e7b"
+            "e5032000747474747474747474747474747474747474747474747474747474747474747402422188"
+            "03200074747474747474747474747474747474747474747474747474747474747474746868686868"
+            "686868686868686868686868686868686868686868686868686868"
+        )
+        assert registry.load(raw) == _make_checkpoint(
+            extent=1333084160,
+            valid_length=9437184,
+            etag=ETag.from_canonical('"6b0ef1f0-4f754000"'),
+            hashes=[b"h" * 32],
+            tail_hash=b"t" * 32,
+            reported_length=1333084160,
+        )
+
 
 # ---------------------------------------------------------------------------
 # Corrupt / invalid input
