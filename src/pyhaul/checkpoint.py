@@ -115,10 +115,6 @@ class V1BinaryCodec:
         padding_needed = (_ALIGNMENT - (unaligned_header_size % _ALIGNMENT)) % _ALIGNMENT
         extensions.extend(b"\x00" * padding_needed)
 
-        if cp.tail_hash:
-            extensions.extend(struct.pack("<BH", Tag.TAIL_HASH, len(cp.tail_hash)))
-            extensions.extend(cp.tail_hash)
-
         header_size = self._CORE_SIZE + len(extensions)
 
         core = struct.pack(
@@ -185,6 +181,10 @@ class V1BinaryCodec:
 
             tag_val, v_len = struct.unpack("<BH", data[ptr : ptr + 3])
             chunk_total_len = 3 + v_len + _CRC_SIZE
+
+            # pyhaul 1.0.0 and earlier end the header with a second tail hash that has no CRC.
+            if tag_val == Tag.TAIL_HASH and tail_hash is not None:
+                break
 
             if ptr + chunk_total_len > header_size:
                 raise ControlFileError(f"TLV {tag_val} length {v_len} exceeds header bounds")
