@@ -1367,7 +1367,8 @@ control file from causing the parser to misinterpret lengths or ETag strings.</p
   <code>*</code>; no quotes if the server sent none. <code>&lt;opaque&gt;</code> has no escapes: a
   backslash is an ordinary character. Header bytes that the HTTP client could
   not decode as UTF-8 are stored as is)</li>
-<li><code>2</code>: Reported length (64-bit unsigned integer — server-claimed full size)</li>
+<li><code>2</code>: Reported length (64-bit unsigned integer — server-claimed full size;
+  <code>0</code> with no saved bytes means the file may be empty, so the next request has no <code>Range</code>)</li>
 <li><code>3</code>: Tail Hash (32-byte SHA-256 binary digest of the current partial block)</li>
 </ul>
 <h3 id="34-hashes-payload">3.4. Hashes Payload<a class="headerlink" href="#34-hashes-payload" title="Permanent link">&para;</a></h3>
