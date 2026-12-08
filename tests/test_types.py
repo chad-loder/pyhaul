@@ -69,6 +69,7 @@ def test_download_complete_carries_success_only_fields() -> None:
         etag=ETag.from_canonical("v1"),
         content_type="application/octet-stream",
     )
+    assert result.tree_hash == "abc"
     assert result.sha256 == "abc"
     assert result.etag == ETag.from_canonical("v1")
 

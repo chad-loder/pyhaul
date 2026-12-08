@@ -554,7 +554,7 @@ def _download_loop(  # noqa: C901, PLR0911
         state.bytes_read = 0
 
         try:
-            result = _run_haul(dest, client, url, state, headers=headers)
+            _run_haul(dest, client, url, state, headers=headers)
         except PartialHaulError as exc:
             printer.info(f"partial (attempt {attempt}/{_MAX_RETRIES}): {exc.reason}; resuming…")
             if state.bytes_read == 0:
@@ -581,11 +581,7 @@ def _download_loop(  # noqa: C901, PLR0911
         n = state.valid_length
         elapsed = time.monotonic() - t_start
         avg = n / elapsed if elapsed > 0 else 0.0
-        printer.info(
-            f"done: {format_bytes(n)} in "
-            f"{format_duration(elapsed)} ({format_bytes(int(avg))}/s)  "
-            f"sha256={result.sha256[:16]}…"
-        )
+        printer.info(f"done: {format_bytes(n)} in {format_duration(elapsed)} ({format_bytes(int(avg))}/s)")
         return EXIT_OK
 
     printer.err(f"gave up after {_MAX_RETRIES} resume attempts")
