@@ -11,7 +11,7 @@ name: Renovate
 
 on:
   schedule:
-    - cron: "0 4 * * 1"  # Monday 4am UTC, aligns with renovate.json schedule
+    - cron: "0 4 * * 1"  # Monday 4am UTC; GitHub can start it many hours late
   workflow_dispatch:
     inputs:
       dry-run:

@@ -1,3 +1,4 @@
+--only-binary :all:
 pypi-attestations==0.0.30
 sigstore~=4.5
 twine==7.0.0

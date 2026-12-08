@@ -199,6 +199,11 @@ jobs:
       matrix:
         os: ${{ fromJson(needs.plan.outputs.os-matrix) }}
         python-version: ${{ fromJson(needs.build.outputs.python-versions) }}
+        # macOS runners are scarce, so macOS tests only Python 3.14.
+        exclude:
+          - { os: macos-latest, python-version: "3.12" }
+          - { os: macos-latest, python-version: "3.13" }
+          - { os: macos-latest, python-version: "3.15" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
