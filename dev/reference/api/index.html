@@ -2802,7 +2802,10 @@ Use :meth:<code>from_canonical</code> for pyhaul <code>.ctrl</code> TLV UTF-8 pa
 
     <div class="doc doc-contents ">
 
-        <p>Strong, non-wildcard tag suitable for <code>If-Range</code> / strict 206 equality.</p>
+        <p>True if <code>If-Range</code> can carry this tag exactly as the server sent it.</p>
+<p>Requires a strong tag that was quoted and is valid ASCII. Unquoted tags
+are invalid in <code>If-Range</code>, and HTTP clients disagree on how to encode
+non-ASCII ones.</p>
 
     </div>
 
@@ -2845,11 +2848,11 @@ Use :meth:<code>from_canonical</code> for pyhaul <code>.ctrl</code> TLV UTF-8 pa
     <div class="doc doc-contents ">
 
         <p>Parse an <code>ETag</code> / <code>If-Match</code> style field-value fragment.</p>
-<p>Accepts RFC <code>quoted-string</code> and liberal unquoted tokens. A strong empty
+<p>Accepts RFC <code>entity-tag</code> and liberal unquoted tokens. A strong empty
 quoted opaque (<code>""</code>) is valid grammar and preserved on the instance
 (including :attr:<code>raw_value</code>). <code>W/""</code> yields :data:<code>EMPTY_ETAG</code> because weak
-validators require a non-empty opaque here. Malformed input yields
-:data:<code>EMPTY_ETAG</code>. Whitespace-only → :data:<code>EMPTY_ETAG</code>.</p>
+validators require a non-empty opaque here. Malformed input, and input over
+1,024 bytes, yields :data:<code>EMPTY_ETAG</code>. Whitespace-only → :data:<code>EMPTY_ETAG</code>.</p>
 
 
     </div>
@@ -2871,11 +2874,8 @@ validators require a non-empty opaque here. Malformed input yields
 
     <div class="doc doc-contents ">
 
-        <p>Rebuild from UTF-8 stored by :meth:<code>to_canonical</code>.</p>
-<p>Expects quoted RFC <code>entity-tag</code> text for values written by current pyhaul.
-Leading / trailing ASCII OWS is stripped once (surrounding the whole blob).
-Legacy control files may hold bare tokens (no quotes); those still parse when
-they satisfy the same rules as :meth:<code>parse_header_value</code>.</p>
+        <p>Rebuild from text stored by :meth:<code>to_canonical</code>.</p>
+<p>Follows the same rules as :meth:<code>parse_header_value</code>.</p>
 
 
     </div>
@@ -3037,9 +3037,9 @@ they satisfy the same rules as :meth:<code>parse_header_value</code>.</p>
 
     <div class="doc doc-contents ">
 
-        <p>RFC 9110 <code>entity-tag</code> text for <code>.part.ctrl</code> TLV UTF-8 (or <code>""</code> when absent).</p>
-<p>Uses the same quoting as :meth:<code>to_http_field_value</code> so the opaque is always
-framed by <code>quoted-string</code> rules (escaping <code>\</code> and <code>"</code> inside the opaque).</p>
+        <p>Text for the <code>.part.ctrl</code> ETag field (or <code>""</code> when absent).</p>
+<p>Same as :meth:<code>to_http_field_value</code>, but without quotes if the server
+sent none, so that :meth:<code>from_canonical</code> restores that fact.</p>
 
 
     </div>

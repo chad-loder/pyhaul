@@ -1363,11 +1363,10 @@ control file from causing the parser to misinterpret lengths or ETag strings.</p
 </ul>
 <p>Supported Tags:</p>
 <ul>
-<li><code>1</code>: ETag (UTF-8 string — RFC <code>entity-tag</code> text: <code>"&lt;opaque&gt;"</code>,
-  <code>W/"&lt;opaque&gt;"</code>, or <code>*</code>, as produced by
-  :meth:<code>EntityTag.to_canonical &lt;pyhaul.etag.EntityTag.to_canonical&gt;</code>;
-  legacy bare tokens still load via
-  :meth:<code>EntityTag.from_canonical &lt;pyhaul.etag.EntityTag.from_canonical&gt;</code>)</li>
+<li><code>1</code>: ETag (at most 1,024 bytes, UTF-8 — <code>"&lt;opaque&gt;"</code>, <code>W/"&lt;opaque&gt;"</code> or
+  <code>*</code>; no quotes if the server sent none. <code>&lt;opaque&gt;</code> has no escapes: a
+  backslash is an ordinary character. Header bytes that the HTTP client could
+  not decode as UTF-8 are stored as is)</li>
 <li><code>2</code>: Reported length (64-bit unsigned integer — server-claimed full size)</li>
 <li><code>3</code>: Tail Hash (32-byte SHA-256 binary digest of the current partial block)</li>
 </ul>

@@ -1405,9 +1405,10 @@
 <ol>
 <li><code>haul()</code> reads <code>.part.ctrl</code> (if it exists) to recover the cursor
    position and stored ETag.</li>
-<li>Sends <code>Range: bytes=&lt;cursor&gt;-</code> with <code>If-Range: &lt;etag&gt;</code> when a <strong>strong</strong>
-   ETag is stored — omitted when there is no ETag <strong>or</strong> when only a <strong>weak</strong>
-   ETag is available (weak validators are not used for byte-range preconditioning).</li>
+<li>Sends <code>Range: bytes=&lt;cursor&gt;-</code>, plus <code>If-Range: &lt;etag&gt;</code> if the stored ETag is
+   strong, quoted and valid ASCII. HTTP doesn't allow weak or unquoted tags in
+   <code>If-Range</code>, and HTTP clients encode non-ASCII ones differently. For those,
+   pyhaul relies on comparing the ETag in the response.</li>
 <li><strong>206 Partial Content</strong> — server honors the range. Stream appends
    from the cursor.</li>
 <li><strong>200 OK</strong> — server ignores the range (resource changed, or server
