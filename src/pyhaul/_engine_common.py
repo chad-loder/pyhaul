@@ -569,6 +569,13 @@ def write_chunk(
     flush_every: int,
 ) -> None:
     """Write *chunk* to *fd*, advance counters, and flush ctrl if threshold hit."""
+    store_chunk(fd, chunk, plan, prep, state)
+    if plan.bytes_since_flush >= flush_every:
+        flush_dirty(fd, plan, prep)
+
+
+def store_chunk(fd: int, chunk: Buffer, plan: StreamPlan, prep: PrepareHaul, state: HaulState) -> None:
+    """Write *chunk* to *fd* and advance the counters and hashes."""
     reject_excess(chunk, plan, prep, state)
     write_all(fd, chunk)
     n = memoryview(chunk).nbytes
@@ -581,9 +588,6 @@ def write_chunk(
     plan.hb.update(chunk)
     state.hashes = plan.hb.completed_hashes.copy()
     plan.consistent = True
-
-    if plan.bytes_since_flush >= flush_every:
-        flush_dirty(fd, plan, prep)
 
 
 def after_stream(plan: StreamPlan, prep: PrepareHaul, state: HaulState) -> CompleteHaul:

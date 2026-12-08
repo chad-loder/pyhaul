@@ -18,7 +18,7 @@ from typing import Any
 import pytest
 
 from pyhaul import _engine_common, async_engine
-from pyhaul._types import CompleteHaul, ETag, HaulState, PartialHaulError, ServerMisconfiguredError, Url
+from pyhaul._types import CompleteHaul, ETag, HashBuilder, HaulState, PartialHaulError, ServerMisconfiguredError, Url
 from pyhaul.checkpoint import LATEST_VERSION, Checkpoint, registry
 from pyhaul.persist import ctrl_path_for, write_atomic
 from pyhaul.transport.errors import TransportConnectionError
@@ -524,6 +524,37 @@ async def test_short_writes_are_continued(tmp_path: Path, monkeypatch: pytest.Mo
     dest = tmp_path / "out.bin"
     await async_engine.haul_async(_TEST_URL, session, dest=dest)
 
+    assert dest.read_bytes() == body
+
+
+@pytest.mark.anyio
+async def test_error_between_write_and_hash_keeps_the_checkpoint_usable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Ctrl-C under ``loop.run_until_complete()`` is raised inside the coroutine like this error."""
+    body = bytes(range(40))
+    session = AsyncMockSession()
+    session.add_response(_make_206(body, start=0, total=len(body)))
+    real_update = HashBuilder.update
+    calls = 0
+
+    def failing_update(self: HashBuilder, data: bytes) -> list[bytes]:
+        nonlocal calls
+        calls += 1
+        if calls == 3:
+            raise RuntimeError("interrupted")
+        return real_update(self, data)
+
+    monkeypatch.setattr(HashBuilder, "update", failing_update)
+    dest = tmp_path / "out.bin"
+    with pytest.raises(RuntimeError, match="interrupted"):
+        await async_engine.haul_async(_TEST_URL, session, dest=dest, chunk_size=10, flush_every=10)
+    monkeypatch.undo()
+
+    saved = registry.load(ctrl_path_for(tmp_path / "out.bin.part").read_bytes()).valid_length
+    assert saved == 20
+    session.add_response(_make_206(body[saved:], start=saved, total=len(body)))
+    await async_engine.haul_async(_TEST_URL, session, dest=dest)
     assert dest.read_bytes() == body
 
 

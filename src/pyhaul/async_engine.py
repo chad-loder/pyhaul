@@ -39,8 +39,7 @@ from pyhaul._engine_common import (
     handle_response,
     open_part_file,
     prepare_haul,
-    reject_excess,
-    write_all,
+    store_chunk,
 )
 from pyhaul._session_dispatch import coerce_async_session
 from pyhaul._types import (
@@ -90,7 +89,7 @@ async def _maybe_await_progress(cb: AsyncProgressCallback, state: HaulState) -> 
         await out
 
 
-async def haul_async(  # noqa: C901, PLR0912, PLR0915 — stream loop + transport/error paths; keep linear
+async def haul_async(  # noqa: C901, PLR0912 — stream loop + transport/error paths; keep linear
     url: str,
     client: AsyncTransportSession | object,
     *,
@@ -163,16 +162,7 @@ async def haul_async(  # noqa: C901, PLR0912, PLR0915 — stream loop + transpor
             stream_ended = False
             try:
                 async for chunk in chunks:
-                    reject_excess(chunk, plan, prep, state)
-                    write_all(fd, chunk)
-                    n = memoryview(chunk).nbytes
-                    plan.cursor += n
-                    plan.bytes_since_flush += n
-                    state.bytes_read += n
-                    state.valid_length = plan.cursor
-                    plan.hb.update(chunk)
-                    state.hashes = plan.hb.completed_hashes.copy()
-
+                    store_chunk(fd, chunk, plan, prep, state)
                     if plan.bytes_since_flush >= flush_every:
                         await _in_thread(flush_dirty, fd, plan, prep)
 
