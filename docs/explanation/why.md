@@ -139,6 +139,16 @@ matches, the server splices the next bytes onto the ones already on
 disk. If it doesn't, the server returns the new body from byte 0
 instead of corrupting the file with a half-old, half-new mix.
 
+Some servers, including Google Cloud Storage and PyPI, ignore `If-Range`
+and send the next bytes anyway. So `pyhaul` also compares the ETag and
+total size in the response with the ones it saved. If either changed, it
+discards the old bytes and raises `PartialHaulError`, and your retry
+starts from byte 0.
+
+One case can't be detected: the server sends no ETag and the new file is
+exactly the same size. If that matters, check the finished file against a
+published checksum.
+
 ### Lengths nobody knows in advance
 
 Some servers send `Content-Length: 0`, omit the header, or use chunked

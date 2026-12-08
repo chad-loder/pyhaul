@@ -86,8 +86,9 @@ applies to strong validators). It then appends from where it left off:
 result = haul("https://example.com/big.zip", client, dest="big.zip")
 ```
 
-If the remote file changed between attempts, pyhaul detects the ETag mismatch
-and restarts from byte 0 — no silent corruption.
+If the remote file's ETag or size changed between attempts, pyhaul discards the
+old bytes and restarts from byte 0. If the server sends no ETag, pyhaul can't
+detect a new file of the same size.
 
 ## Add retry logic
 

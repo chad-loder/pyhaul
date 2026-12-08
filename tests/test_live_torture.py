@@ -232,6 +232,65 @@ def test_resume_after_etag_change_restarts_from_zero(http: HttpTest) -> None:
 
 
 # ---------------------------------------------------------------------------
+# Pathology 4b: Resource changed, server ignores If-Range
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("v2_size", "v1_etag", "v2_etag"),
+    [
+        pytest.param(6 * 1024, "", "", id="size-no-etag"),
+        pytest.param(6 * 1024, 'W/"v1"', 'W/"v1"', id="size-weak-etag"),
+        pytest.param(6 * 1024, '"v1"', '"v1"', id="size-strong-etag"),
+        pytest.param(2 * 1024, "", "", id="size-equals-cursor-416"),
+        pytest.param(4 * 1024, '"v1"', '"v2"', id="strong-etag-changed"),
+        pytest.param(4 * 1024, '"v1"', "", id="strong-etag-gone"),
+        pytest.param(4 * 1024, 'W/"v1"', 'W/"v2"', id="weak-etag-changed"),
+        pytest.param(4 * 1024, 'W/"v1"', '"v2"', id="weak-etag-became-strong"),
+        pytest.param(4 * 1024, 'W/"v1"', "", id="weak-etag-gone"),
+    ],
+)
+def test_changed_resource_resets_and_recovers(http: HttpTest, v2_size: int, v1_etag: str, v2_etag: str) -> None:
+    """Content changes between haul() calls and the server still honors
+    Range.  The resume must discard the old bytes (PartialHaulError), and
+    the next call must download the new content from byte 0."""
+    v1 = deterministic(4 * 1024, seed=12)
+    v2 = deterministic(v2_size, seed=13)
+    half = len(v1) // 2
+
+    http.part_path.parent.mkdir(parents=True, exist_ok=True)
+    http.part_path.write_bytes(v1[:half])
+    _write_synthetic_ctrl(http, valid_length=half, extent=len(v1), etag=v1_etag)
+    http.serve(v2).set_etag(v2_etag)
+
+    with pytest.raises(PartialHaulError):
+        http.haul()
+    assert not http.dest.exists()
+    assert http.read_ctrl().valid_length == 0
+
+    result = http.haul()
+    assert isinstance(result, CompleteHaul)
+    assert result.sha256 == _get_expected_hash(v2)
+    assert http.output == v2
+
+
+def test_resume_continues_when_weak_etag_becomes_strong(http: HttpTest) -> None:
+    """``W/"v1"`` and ``"v1"`` name the same content, so resume keeps the
+    bytes already on disk."""
+    data = deterministic(4 * 1024, seed=14)
+    half = len(data) // 2
+
+    http.serve(data).set_etag('"v1"')
+    http.part_path.parent.mkdir(parents=True, exist_ok=True)
+    http.part_path.write_bytes(data[:half])
+    _write_synthetic_ctrl(http, valid_length=half, extent=len(data), etag='W/"v1"')
+
+    result = http.haul()
+    assert isinstance(result, CompleteHaul)
+    assert http.output == data
+
+
+# ---------------------------------------------------------------------------
 # Pathology 5: Resume without ETag → no If-Range sent
 # ---------------------------------------------------------------------------
 
@@ -283,10 +342,9 @@ def test_fresh_download_206(http: HttpTest) -> None:
 def test_206_total_length_lie_detected_on_resume(http: HttpTest) -> None:
     """Server lies about /TOTAL in Content-Range on a resume attempt.
 
-    The engine trusts Content-Range for ``extent``.  A lying /TOTAL
-    makes the engine expect more bytes than the server actually sends,
-    so the stream ends short → PartialHaulError.  A second haul without
-    the lie recovers cleanly.
+    A /TOTAL that differs from the checkpoint means the resource changed,
+    so the engine resets the checkpoint → PartialHaulError.  A second haul
+    without the lie recovers cleanly.
     """
     data = deterministic(4 * 1024, seed=40)
     half = len(data) // 2
@@ -304,7 +362,7 @@ def test_206_total_length_lie_detected_on_resume(http: HttpTest) -> None:
     with pytest.raises(PartialHaulError) as exc_info:
         http.haul()
     r1 = exc_info.value
-    assert r1 is not None, "lying /TOTAL should cause PartialHaulError (extent > actual bytes)"
+    assert r1 is not None, "lying /TOTAL should cause PartialHaulError"
 
     # Remove the lie; second haul should complete cleanly.
     http._state.lie_206_total_length = None
