@@ -145,6 +145,28 @@ class TestDiskWrites:
 
         assert dest.read_bytes() == body
 
+    def test_existing_destination_is_replaced(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        from pyhaul.engine import haul
+
+        real_rename = Path.rename
+
+        def windows_rename(self: Path, target: Path) -> Path:
+            if target.exists():
+                raise FileExistsError(target)
+            return real_rename(self, target)
+
+        monkeypatch.setattr(Path, "rename", windows_rename)
+        body = b"new content"
+        session = MockSession()
+        session.add_response(_make_206_response(body, start=0, total=len(body)))
+        dest = tmp_path / "out.bin"
+        dest.write_bytes(b"old content, longer than the new")
+
+        haul(_TEST_URL, session, dest=dest)
+
+        assert dest.read_bytes() == body
+        assert list(tmp_path.iterdir()) == [dest]
+
 
 class TestFreshDownload206KnownTotal:
     def test_complete_download(self, tmp_path: Path) -> None:

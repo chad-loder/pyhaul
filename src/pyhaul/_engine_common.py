@@ -615,7 +615,7 @@ def finalize(
     t0: float,
 ) -> CompleteHaul:
     """Rename ``.part`` -> dest, delete ``.ctrl``, hash the result."""
-    part_path.rename(dest_path)
+    part_path.replace(dest_path)
     remove_durably(ctrl_path)
     state.is_complete = True
     state.valid_length = valid_length
