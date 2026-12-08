@@ -77,7 +77,7 @@ def _retry_after_raw_to_seconds(
 
     try:
         dt = parsedate_to_datetime(stripped)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         dt = None
     if dt is not None:
         if dt.tzinfo is None:
@@ -86,9 +86,8 @@ def _retry_after_raw_to_seconds(
         out = max(0.0, delta)
         return float(out)
 
-    if stripped.isdigit():
-        sec = int(stripped)
-        return float(sec)
+    if stripped.isascii() and stripped.isdigit():
+        return float(stripped)
 
     return None
 
@@ -291,6 +290,9 @@ class UnexpectedStatusError(HaulError):
 
         Accepts ``delay-seconds`` (integer) and ``HTTP-date`` forms (RFC 9110 §10.2.3).
         For dates in the past, returns ``0.0``. Parsing only — pyhaul does not retry or cap sleeps.
+
+        The server picks this value, and it can be days away or even infinite.
+        Set a limit before sleeping, and treat a longer wait as a permanent error.
         """
         return _retry_after_raw_to_seconds(self.retry_after)
 
