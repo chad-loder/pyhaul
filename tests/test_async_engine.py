@@ -3,12 +3,17 @@
 from __future__ import annotations
 
 import asyncio
+import os
+import threading
+import time
 from collections.abc import AsyncGenerator, AsyncIterator, Mapping
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Any
 
 import pytest
 
+from pyhaul import async_engine
 from pyhaul._types import CompleteHaul, ETag, HaulState, ServerMisconfiguredError, Url
 from pyhaul.checkpoint import LATEST_VERSION, Checkpoint, registry
 from pyhaul.persist import ctrl_path_for, write_atomic
@@ -497,6 +502,91 @@ class TestAsyncCrashRecovery:
 # ---------------------------------------------------------------------------
 
 
+class _SlowStep:
+    """Slows down one disk step of the engine and records how its calls ran."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, name: str) -> None:
+        self._real = getattr(async_engine, name)
+        self._busy = threading.Lock()
+        self.started = threading.Event()
+        self.overlapped = False
+        self.results: list[Any] = []
+        monkeypatch.setattr(async_engine, name, self)
+
+    def __call__(self, *args: Any, **kwargs: Any) -> Any:
+        if not self._busy.acquire(blocking=False):
+            self.overlapped = True
+            return self._real(*args, **kwargs)
+        try:
+            self.started.set()
+            time.sleep(0.2)
+            result = self._real(*args, **kwargs)
+            self.results.append(result)
+            return result
+        finally:
+            self._busy.release()
+
+    async def cancel_during(self, session: AsyncMockSession, dest: Path, *, times: int) -> None:
+        """Start a download and cancel it *times* times while the step runs."""
+        task = asyncio.create_task(
+            async_engine.haul_async(_TEST_URL, session, dest=dest, flush_every=50, chunk_size=60),
+        )
+        assert await asyncio.to_thread(self.started.wait, 10)
+        for _ in range(times):
+            task.cancel()
+            await asyncio.sleep(0.01)
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+
+@pytest.mark.parametrize("times", [1, 3])
+class TestCancelDuringDiskWork:
+    """A canceled download returns only once its disk work has ended."""
+
+    body = bytes(range(200))
+
+    def _session(self) -> AsyncMockSession:
+        session = AsyncMockSession()
+        session.add_response(_make_206(self.body, start=0, total=len(self.body)))
+        return session
+
+    @pytest.mark.anyio
+    async def test_saves_do_not_overlap(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, times: int) -> None:
+        step = _SlowStep(monkeypatch, "save_checkpoint")
+        await step.cancel_during(self._session(), tmp_path / "out.bin", times=times)
+
+        assert not step.overlapped
+        part_path = tmp_path / "out.bin.part"
+        cp = registry.load(ctrl_path_for(part_path).read_bytes())
+        assert cp.valid_length == 60
+        assert part_path.read_bytes()[:60] == self.body[:60]
+
+    @pytest.mark.anyio
+    async def test_part_file_is_closed(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, times: int) -> None:
+        closed: list[int] = []
+        real_close = os.close
+
+        def spy_close(fd: int) -> None:
+            closed.append(fd)
+            real_close(fd)
+
+        step = _SlowStep(monkeypatch, "open_part_file")
+        monkeypatch.setattr(os, "close", spy_close)
+        await step.cancel_during(self._session(), tmp_path / "out.bin", times=times)
+
+        assert len(step.results) == 1
+        assert closed[-1:] == step.results
+
+    @pytest.mark.anyio
+    async def test_finished_file_is_in_place(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, times: int) -> None:
+        step = _SlowStep(monkeypatch, "after_stream")
+        dest = tmp_path / "out.bin"
+        await step.cancel_during(self._session(), dest, times=times)
+
+        assert dest.read_bytes() == self.body
+        assert not (tmp_path / "out.bin.part").exists()
+
+
 class TestAsyncExecutorOffload:
     """Verify periodic flushes and final datasync are offloaded off the event loop."""
 
@@ -505,7 +595,6 @@ class TestAsyncExecutorOffload:
         """When bytes_since_flush >= flush_every, _sync_flush runs via run_in_executor."""
         import asyncio
         from collections.abc import Callable
-        from typing import Any
 
         from pyhaul.async_engine import _datasync_and_close, _sync_flush, haul_async
 
