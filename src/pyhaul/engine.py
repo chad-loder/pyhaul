@@ -6,9 +6,7 @@ One range, one session, one part file.  The caller borrows a
 
 from __future__ import annotations
 
-import contextlib
 import logging
-import os
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
@@ -17,8 +15,8 @@ from pyhaul._engine_common import (
     DEFAULT_FLUSH,
     StreamPlan,
     after_stream,
-    datasync,
-    flush_dirty,
+    datasync_and_close,
+    flush_dirty_and_close,
     handle_response,
     open_part_file,
     prepare_haul,
@@ -32,7 +30,7 @@ from pyhaul.transport.protocols import TransportSession
 logger = logging.getLogger(__name__)
 
 
-def haul(
+def haul(  # noqa: C901 — stream loop + transport/error paths; keep linear
     url: str,
     client: TransportSession | object,
     *,
@@ -95,18 +93,21 @@ def haul(
                 extra={"pyhaul_part_path": str(prep.part_path)},
             )
             fd = open_part_file(plan, prep.part_path)
+            stream_ended = False
             try:
                 for chunk in resp.iter_raw_bytes(chunk_size=chunk_size):
                     write_chunk(fd, chunk, plan, prep, state, flush_every=flush_every)
                     if on_progress is not None:
                         on_progress(state)
-                datasync(fd)
+                stream_ended = True
             except TransportError as exc:
-                flush_dirty(fd, plan, prep)
                 raise PartialHaulError("connection lost during stream") from exc
             finally:
-                with contextlib.suppress(OSError):
-                    os.close(fd)
+                # Any early exit, Ctrl-C included, first saves the bytes written so far.
+                if stream_ended:
+                    datasync_and_close(fd)
+                else:
+                    flush_dirty_and_close(fd, plan, prep)
 
             return after_stream(plan, prep, state)
     except TransportConnectionError as ce:

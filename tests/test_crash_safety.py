@@ -8,7 +8,10 @@ download to end with exactly that content.
 
 from __future__ import annotations
 
+import errno
+import functools
 import hashlib
+import itertools
 import sys
 from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
@@ -16,12 +19,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from types import FrameType
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 
 import pyhaul
 from pyhaul import _engine_common, persist
-from pyhaul._types import ControlFileError, ETag, PartialHaulError, Url
+from pyhaul._types import ControlFileError, ETag, HaulState, PartialHaulError, Url
 from pyhaul.checkpoint import LATEST_VERSION, Checkpoint, registry
 from pyhaul.engine import haul
 from pyhaul.persist import ctrl_path_for, write_atomic
@@ -182,6 +186,79 @@ def test_killed_at_any_line_recovers(tmp_path: Path, part: bytes | None, valid_l
 
         _haul_until_done(_Server(_V1, '"v1"'), recovered)
         assert recovered.read_bytes() == _V1, sorted(files)
+
+
+def _interrupt_at_line(number: int, run: Callable[[], object]) -> bool:
+    """Press Ctrl-C before the given line that pyhaul executes; False if it finished first."""
+    left = number
+
+    def trace(frame: FrameType, event: str, _arg: object) -> Any:
+        nonlocal left
+        if not frame.f_code.co_filename.startswith(_PACKAGE_DIR):
+            return None
+        if event == "line":
+            left -= 1
+            if left == 0:
+                raise KeyboardInterrupt
+        return trace
+
+    previous = sys.gettrace()
+    sys.settrace(trace)
+    try:
+        run()
+    except KeyboardInterrupt:
+        return True
+    finally:
+        sys.settrace(previous)
+    return False
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="an interrupt can leave .part open, and Windows can't rename it then"
+)
+@pytest.mark.filterwarnings("ignore:unclosed file:ResourceWarning")
+def test_interrupted_at_any_line_keeps_progress(tmp_path: Path) -> None:
+    """Saving on the way out must not replace a good checkpoint with a wrong one."""
+    server = _Server(_V1, '"v1"')
+    interrupted = 0
+    for number in itertools.count(1):
+        directory = tmp_path / str(number)
+        directory.mkdir()
+        dest = _stage(directory, _V1[:20], 20)
+        download = functools.partial(haul, _URL, server, dest=dest, chunk_size=4, flush_every=8)
+        if not _interrupt_at_line(number, download):
+            break
+        interrupted += 1
+        if not dest.exists():
+            saved = registry.load(ctrl_path_for(directory / "out.bin.part").read_bytes())
+            assert saved.valid_length >= 20
+        download()
+        assert dest.read_bytes() == _V1
+    assert interrupted > 100
+
+
+@pytest.mark.parametrize("error", [KeyboardInterrupt, RuntimeError])
+def test_callback_error_keeps_every_byte(tmp_path: Path, error: type[BaseException]) -> None:
+    def stop(state: HaulState) -> None:
+        if state.valid_length == 12:
+            raise error
+
+    dest = tmp_path / "out.bin"
+    with pytest.raises(error):
+        haul(_URL, _Server(_V1, '"v1"'), dest=dest, chunk_size=4, on_progress=stop)
+
+    assert registry.load((tmp_path / "out.bin.part.ctrl").read_bytes()).valid_length == 12
+
+
+def test_failed_sync_is_not_retried(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The second sync of a file can succeed although the first one lost its data."""
+    results = [OSError(errno.EIO, "disk error"), None]
+    monkeypatch.setattr(_engine_common, "datasync", Mock(side_effect=results))
+
+    with pytest.raises(OSError, match="disk error"):
+        haul(_URL, _Server(_V1, '"v1"'), dest=tmp_path / "out.bin", chunk_size=4, flush_every=8)
+
+    assert not (tmp_path / "out.bin.part.ctrl").exists()
 
 
 @pytest.mark.parametrize("valid_length", [0, 20, 25], ids=["nothing-saved", "full-blocks", "partial-block"])

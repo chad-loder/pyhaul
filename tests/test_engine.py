@@ -176,7 +176,7 @@ class TestDiskWrites:
                 real_close(fd)
 
         monkeypatch.setattr(engine, "open_part_file", spy_open)
-        monkeypatch.setattr(engine, "flush_dirty", lambda *_args: None)
+        monkeypatch.setattr(_engine_common, "flush_dirty", lambda *_args: None)
         monkeypatch.setattr(os, "close", spy_close)
         with pytest.raises(PartialHaulError):
             haul(_TEST_URL, session, dest=tmp_path / "out.bin")

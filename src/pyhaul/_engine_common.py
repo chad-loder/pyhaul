@@ -9,6 +9,7 @@ finalization.  The only thing each engine owns is the I/O boundary
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import logging
 import os
@@ -100,6 +101,8 @@ class StreamPlan:
     content_type: str
     hb: HashBuilder
     bytes_since_flush: int = field(default=0, init=False)
+    consistent: bool = field(default=True, init=False)
+    """False while ``cursor`` and ``hb`` may disagree: a checkpoint saved then would be rejected."""
 
 
 # ─── Preparation ──────────────────────────────────────────────────
@@ -559,6 +562,7 @@ def write_chunk(
     reject_excess(chunk, plan, prep, state)
     write_all(fd, chunk)
     n = memoryview(chunk).nbytes
+    plan.consistent = False  # Ctrl-C can interrupt between any two of these lines
     plan.cursor += n
     plan.bytes_since_flush += n
     state.bytes_read += n
@@ -566,11 +570,10 @@ def write_chunk(
 
     plan.hb.update(chunk)
     state.hashes = plan.hb.completed_hashes.copy()
+    plan.consistent = True
 
     if plan.bytes_since_flush >= flush_every:
-        datasync(fd)
-        save_checkpoint(prep.ctrl_path, plan, prep)
-        plan.bytes_since_flush = 0
+        flush_dirty(fd, plan, prep)
 
 
 def after_stream(plan: StreamPlan, prep: PrepareHaul, state: HaulState) -> CompleteHaul:
@@ -670,10 +673,34 @@ def save_checkpoint(path: Path, plan: StreamPlan, _prep: PrepareHaul) -> None:
 def flush_dirty(fd: int, plan: StreamPlan, prep: PrepareHaul) -> None:
     """If any bytes were written since the last periodic flush, persist now.
 
-    Called from the engine's ``finally`` / ``except`` blocks so the
-    on-disk checkpoint is accurate before an exception propagates.
+    Called periodically, and when a download stops early so the on-disk
+    checkpoint is accurate before an exception propagates.
     """
-    if plan.bytes_since_flush > 0:
-        datasync(fd)
+    if plan.bytes_since_flush > 0 and plan.consistent:
+        try:
+            datasync(fd)
+        except OSError:
+            # A second sync can succeed although the bytes are lost, so there must not be one.
+            plan.bytes_since_flush = 0
+            raise
         save_checkpoint(prep.ctrl_path, plan, prep)
         plan.bytes_since_flush = 0
+
+
+def datasync_and_close(fd: int) -> None:
+    """Sync and close *fd* once the stream has ended normally."""
+    try:
+        datasync(fd)
+    finally:
+        with contextlib.suppress(OSError):
+            os.close(fd)
+
+
+def flush_dirty_and_close(fd: int, plan: StreamPlan, prep: PrepareHaul) -> None:
+    """Save the bytes written so far if the disk allows it, then close *fd*."""
+    try:
+        with contextlib.suppress(OSError):
+            flush_dirty(fd, plan, prep)
+    finally:
+        with contextlib.suppress(OSError):
+            os.close(fd)

@@ -10,7 +10,7 @@ HTTP ``416`` completion handling (including tree-hash of large ``.part`` files v
 :func:`~pyhaul._engine_common.handle_response`), post-download finalization
 (:func:`~pyhaul._engine_common.after_stream` — stat / truncate / rename / unlink),
 and ``fdatasync`` / checkpoint writes (including the best-effort dirty flush and
-close on ``TransportError``, ``asyncio.CancelledError``, or other abnormal exits in ``_flush_dirty_and_close``)
+close on ``TransportError``, ``asyncio.CancelledError``, or other abnormal exits in ``flush_dirty_and_close``)
 use :func:`asyncio.loop.run_in_executor`
 (the default :class:`~concurrent.futures.ThreadPoolExecutor`) so the event loop
 stays responsive under concurrent downloads, slow filesystems, or streaming flushes.
@@ -31,11 +31,11 @@ from pathlib import Path
 from pyhaul._engine_common import (
     DEFAULT_CHUNK,
     DEFAULT_FLUSH,
-    PrepareHaul,
     StreamPlan,
     after_stream,
-    datasync,
+    datasync_and_close,
     flush_dirty,
+    flush_dirty_and_close,
     handle_response,
     open_part_file,
     prepare_haul,
@@ -53,25 +53,6 @@ from pyhaul.transport.errors import TransportConnectionError, TransportError
 from pyhaul.transport.protocols import AsyncTransportSession
 
 logger = logging.getLogger(__name__)
-
-
-def _datasync_and_close(fd: int) -> None:
-    """Sync and close *fd* once the stream has ended normally."""
-    try:
-        datasync(fd)
-    finally:
-        with contextlib.suppress(OSError):
-            os.close(fd)
-
-
-def _flush_dirty_and_close(fd: int, plan: StreamPlan, prep: PrepareHaul) -> None:
-    """Save the bytes written so far if the disk allows it, then close *fd*."""
-    try:
-        with contextlib.suppress(OSError):
-            flush_dirty(fd, plan, prep)
-    finally:
-        with contextlib.suppress(OSError):
-            os.close(fd)
 
 
 async def _in_thread[*Ts, T](
@@ -205,9 +186,9 @@ async def haul_async(  # noqa: C901, PLR0912, PLR0915 — stream loop + transpor
                 # cancellation included, first saves the bytes written so far.
                 try:
                     if stream_ended:
-                        await _in_thread(_datasync_and_close, fd)
+                        await _in_thread(datasync_and_close, fd)
                     else:
-                        await _in_thread(_flush_dirty_and_close, fd, plan, prep)
+                        await _in_thread(flush_dirty_and_close, fd, plan, prep)
                 finally:
                     if isinstance(chunks, AsyncGenerator):
                         # An error here must not replace the one being raised.
