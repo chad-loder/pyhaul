@@ -16,7 +16,7 @@ def ctrl_path_for(part_path: Path) -> Path:
 
 def write_atomic(path: Path, raw: bytes) -> None:
     """Write bytes atomically (tmp + fsync + rename)."""
-    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp = path.with_suffix(".tmp")  # no longer than path, which is all that path_fits() checked
     with tmp.open("wb") as f:
         f.write(raw)
         f.flush()

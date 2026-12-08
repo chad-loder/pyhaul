@@ -13,8 +13,18 @@ from unittest.mock import patch
 import pytest
 
 from pyhaul import _engine_common, engine
-from pyhaul._types import EMPTY_ETAG, CompleteHaul, ETag, HaulState, PartialHaulError, ServerMisconfiguredError, Url
+from pyhaul._types import (
+    EMPTY_ETAG,
+    CompleteHaul,
+    DestinationError,
+    ETag,
+    HaulState,
+    PartialHaulError,
+    ServerMisconfiguredError,
+    Url,
+)
 from pyhaul.checkpoint import LATEST_VERSION, Checkpoint, registry
+from pyhaul.fs import safe_open_path
 from pyhaul.persist import ctrl_path_for, write_atomic
 from pyhaul.transport.errors import TransportConnectionError
 from pyhaul.transport.protocols import TransportResponse
@@ -131,6 +141,33 @@ def _make_416_response(total: int, etag: str = '"test"') -> MockResponse:
 # ---------------------------------------------------------------------------
 # Fresh downloads
 # ---------------------------------------------------------------------------
+
+
+class TestDestination:
+    def test_longest_accepted_name_can_be_downloaded(self, tmp_path: Path) -> None:
+        """On Windows, this path is also too long without the ``\\\\?\\`` prefix."""
+        from pyhaul.engine import haul
+
+        body = bytes(range(100))
+        session = MockSession()
+        session.add_response(_make_206_response(body, start=0, total=len(body)))
+        dest = tmp_path / ("n" * (255 - len(".part.ctrl")))
+        if os.name == "nt":
+            part_path = _engine_common.prepare_haul(_TEST_URL, dest).part_path
+            assert str(part_path).startswith("\\\\?\\")
+
+        haul(_TEST_URL, session, dest=dest, chunk_size=10, flush_every=10)
+
+        assert [p.name for p in tmp_path.iterdir()] == [dest.name]
+        with open(safe_open_path(dest), "rb") as f:  # noqa: PTH123
+            assert f.read() == body
+
+    @pytest.mark.parametrize("dest", ["", ".", "/"])
+    def test_no_file_name(self, dest: str) -> None:
+        from pyhaul.engine import haul
+
+        with pytest.raises(DestinationError, match="no file name"):
+            haul(_TEST_URL, MockSession(), dest=dest)
 
 
 class TestDiskWrites:

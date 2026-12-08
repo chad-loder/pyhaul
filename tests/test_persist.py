@@ -195,7 +195,7 @@ class TestAtomicWriteAndRead:
         """The .tmp file should not linger after a successful write."""
         ctrl = tmp_path / "file.bin.part.ctrl"
         write_atomic(ctrl, registry.dump(_make_checkpoint()))
-        assert not ctrl.with_suffix(".ctrl.tmp").exists()
+        assert list(tmp_path.iterdir()) == [ctrl]
 
     def test_overwrite_preserves_atomicity(self, tmp_path: Path) -> None:
         ctrl = tmp_path / "file.bin.part.ctrl"
