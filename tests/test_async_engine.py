@@ -728,6 +728,31 @@ class TestAsyncExecutorOffload:
         assert _engine_common.datasync_and_close in offloaded_fns, "final fdatasync+close should be offloaded"
 
     @pytest.mark.anyio
+    async def test_resume_hashes_saved_bytes_off_the_event_loop(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        body = bytes(range(10))
+        session = AsyncMockSession()
+        session.add_response(_make_206(body[:5], start=0, total=10))
+        session.add_response(_make_206(body[5:], start=5, total=10))
+        dest = tmp_path / "out.bin"
+        with pytest.raises(PartialHaulError):
+            await async_engine.haul_async(_TEST_URL, session, dest=dest)
+
+        threads: list[int] = []
+
+        def spy(*args: Any) -> Any:
+            threads.append(threading.get_ident())
+            return _engine_common.handle_response(*args)
+
+        monkeypatch.setattr(async_engine, "handle_response", spy)
+        await async_engine.haul_async(_TEST_URL, session, dest=dest)
+
+        assert dest.read_bytes() == body
+        assert threads
+        assert threading.get_ident() not in threads
+
+    @pytest.mark.anyio
     async def test_correctness_with_aggressive_flushing(self, tmp_path: Path) -> None:
         """Small flush_every + small chunk_size still produces correct output."""
         from pyhaul.async_engine import haul_async
