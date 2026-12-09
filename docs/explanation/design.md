@@ -68,11 +68,11 @@ appending suffixes:
 | --- | --- | --- |
 | `<dest>.part` | `dest.with_suffix(dest.suffix + ".part")` | Partial data |
 | `<dest>.part.ctrl` | `<dest>.part` + `.ctrl` | Binary checkpoint |
-| `<dest>.part.ctrl.tmp` | `<dest>.part.ctrl` + `.tmp` | Ephemeral temp for atomic checkpoint writes |
+| `<dest>.part.tmp` | `<dest>.part` + `.tmp` | Ephemeral temp for atomic checkpoint writes |
 
 For a destination `data/2024-vol01.csv.gz`, the files are
 `data/2024-vol01.csv.gz.part`, `data/2024-vol01.csv.gz.part.ctrl`, and
-(transiently) `data/2024-vol01.csv.gz.part.ctrl.tmp`.
+(transiently) `data/2024-vol01.csv.gz.part.tmp`.
 
 ### Preflight path validation
 
@@ -85,7 +85,7 @@ This catches two independent constraints:
    are measured in NFD-normalized UTF-8 bytes to match what APFS actually
    stores.
 2. **Full path length** — `PATH_MAX` for the target filesystem. On Windows,
-   paths beyond 250 characters automatically get the `\\?\` extended-length
+   absolute paths beyond 240 characters automatically get the `\\?\` extended-length
    prefix, raising the effective limit to 32,767.
 
 If either check fails, `haul()` raises [`DestinationError`][pyhaul._types.DestinationError] immediately — before
@@ -158,7 +158,7 @@ sequence throughout:
 1. **Data first.** Write bytes to the `.part` file, then call
    `fdatasync` to flush them to durable storage.
 2. **Checkpoint second.** Serialize the new checkpoint, write it to
-   `<dest>.part.ctrl.tmp`, `fsync` the temp file, then `rename` it
+   `<dest>.part.tmp`, `fsync` the temp file, then `rename` it
    over `<dest>.part.ctrl`. Because `rename` is atomic on POSIX (and
    `replace` on Windows), the checkpoint on disk is always either the
    old version or the new version — never a half-written mix.
@@ -186,7 +186,7 @@ is no intermediate state visible to other processes.
 filesystem. A cross-filesystem "rename" is actually copy-then-delete,
 which is neither atomic nor crash-safe. pyhaul ensures this by
 constructing every sidecar file as a **sibling of the destination** —
-the `.part`, `.part.ctrl`, and `.part.ctrl.tmp` files all live in the
+the `.part`, `.part.ctrl`, and `.part.tmp` files all live in the
 same directory as the final destination. Since they share a directory,
 they are guaranteed to share a filesystem, and every rename in the
 pipeline is atomic.

@@ -39,7 +39,7 @@ from pyhaul._types import (
 from pyhaul.alloc import allocate_file
 from pyhaul.checkpoint import LATEST_VERSION, Checkpoint, registry
 from pyhaul.content_range import parse_content_length, parse_content_range
-from pyhaul.fs import path_fits
+from pyhaul.fs import path_fits, safe_open_path
 from pyhaul.headers import DEFAULT_HEADERS, merge_headers
 from pyhaul.persist import (
     ctrl_path_for,
@@ -141,8 +141,11 @@ def prepare_haul(
     t0 = time.monotonic()
     dest_path = Path(dest)
 
+    if not dest_path.name:
+        raise DestinationError(f"destination has no file name: {str(dest)!r}")
     if not path_fits(dest_path):
         raise DestinationError(f"destination path is too long for sidecar files: {dest_path}")
+    dest_path = Path(safe_open_path(dest_path))
 
     parsed_url = parse_url(url)
     part_path = dest_path.with_suffix(dest_path.suffix + ".part")

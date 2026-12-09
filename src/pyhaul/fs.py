@@ -14,15 +14,16 @@ Two independent constraints are checked:
 
 2. **Full path string** — checked against the string that will actually
    be handed to ``open()``.  On Windows, :func:`safe_open_path` applies
-   the ``\\\\?\\`` extended-length prefix *only when needed* (path
-   exceeds 250 chars), so the effective limit is 32,767.  Short and
-   relative paths pass through with only slash normalization.  On POSIX
+   the ``\\\\?\\`` extended-length prefix *only when needed* (absolute
+   path exceeds 240 chars), so the effective limit is 32,767.  Other
+   paths pass through with only slash normalization.  On POSIX
    the limit is queried via ``PC_PATH_MAX`` (falling back to 4,096) and
    the caller-provided string is measured as-is (no symlink resolution).
 """
 
 from __future__ import annotations
 
+import ntpath
 import os
 import sys
 import unicodedata
@@ -34,7 +35,8 @@ _FALLBACK_NAME_MAX = 255
 _FALLBACK_PATH_MAX = 4096
 _WIN32_LONG_PATH_MAX = 32767
 _WIN32_LONG_PREFIX = "\\\\?\\"
-_WIN32_LONG_PATH_THRESHOLD = 250
+_WIN32_DEVICE_PREFIX = "\\\\.\\"
+_WIN32_LONG_PATH_THRESHOLD = 250 - len(_LONGEST_SIDECAR_SUFFIX)
 
 
 def _pathconf_or_fallback(
@@ -143,12 +145,12 @@ def safe_open_path(path: str | os.PathLike[str]) -> str:
     r"""Return *path* in a form safe to pass to ``open()``.
 
     On Windows, applies the ``\\\\?\\`` extended-length prefix **only
-    when the path exceeds** :data:`_WIN32_LONG_PATH_THRESHOLD`
-    characters.  Short and relative paths are returned with just
-    forward-slash → backslash normalization, preserving the caller's
-    original form.  When the prefix *is* applied, the path is resolved
-    to an absolute canonical form (no ``..`` components) as required by
-    the Win32 ``\\\\?\\`` API.
+    when the path, as given or absolute, exceeds** :data:`_WIN32_LONG_PATH_THRESHOLD`
+    characters, which leaves room for the sidecar suffixes.  Other paths
+    are returned with just forward-slash → backslash normalization,
+    preserving the caller's original form.  When the prefix *is* applied,
+    the path is made absolute, without ``..`` components, as required by
+    the Win32 ``\\\\?\\`` API.  Symlinks are not followed.
 
     On POSIX, returns ``os.fsdecode(path)`` unchanged.
     """
@@ -158,13 +160,16 @@ def safe_open_path(path: str | os.PathLike[str]) -> str:
     return _win32_safe_open_path(s)  # pragma: no cover
 
 
-def _win32_safe_open_path(path_str: str) -> str:  # pragma: no cover
-    if path_str.startswith(_WIN32_LONG_PREFIX):
+def _win32_safe_open_path(path_str: str) -> str:
+    path_str = path_str.replace("/", "\\")
+    if path_str.startswith((_WIN32_LONG_PREFIX, _WIN32_DEVICE_PREFIX)):
         return path_str
-    if len(path_str) > _WIN32_LONG_PATH_THRESHOLD:
-        abspath = str(Path(path_str).resolve()).replace("/", "\\")
-        return _WIN32_LONG_PREFIX + abspath
-    return path_str.replace("/", "\\")
+    absolute = ntpath.abspath(path_str)
+    if max(len(path_str), len(absolute)) <= _WIN32_LONG_PATH_THRESHOLD:
+        return path_str
+    if absolute.startswith("\\\\"):  # \\server\share
+        return _WIN32_LONG_PREFIX + "UNC" + absolute[1:]
+    return _WIN32_LONG_PREFIX + absolute
 
 
 # -- public API: preflight ---------------------------------------------------
@@ -202,7 +207,7 @@ def path_fits(
     if _name_byte_len(extended_name) > name_limit:
         return False
 
-    effective_path = safe_open_path(dest_str + suffix)
+    effective_path = safe_open_path(dest_str) + suffix
     path_limit = _get_path_max(parent_str)
 
     if sys.platform == "win32":

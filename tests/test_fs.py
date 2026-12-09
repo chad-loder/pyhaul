@@ -264,6 +264,26 @@ class TestSafeOpenPath:
         assert result.startswith(_WIN32_LONG_PREFIX)
         assert ".." not in result
 
+    def test_win32_relative_path_in_long_directory(self) -> None:
+        """Windows applies its limit to the absolute path."""
+        from pyhaul.fs import _win32_safe_open_path
+
+        with patch("ntpath.abspath", return_value="C:\\" + "d" * 240 + "\\file.bin"):
+            assert _win32_safe_open_path("file.bin").startswith(_WIN32_LONG_PREFIX + "C:\\d")
+
+    def test_win32_leaves_room_for_sidecars(self) -> None:
+        from pyhaul.fs import _win32_safe_open_path
+
+        longest = "C:\\" + "d" * (250 - SUFFIX_LEN - 3)
+        assert _win32_safe_open_path(longest) == longest
+        assert _win32_safe_open_path(longest + "d") == _WIN32_LONG_PREFIX + longest + "d"
+
+    def test_win32_network_share(self) -> None:
+        from pyhaul.fs import _win32_safe_open_path
+
+        path = "server\\share\\" + "d" * 240
+        assert _win32_safe_open_path("\\\\" + path) == _WIN32_LONG_PREFIX + "UNC\\" + path
+
 
 class TestPathFitsWithSafeOpenPath:
     """Verify path_fits accounts for what safe_open_path will actually do."""
@@ -292,10 +312,8 @@ class TestPathFitsWithSafeOpenPath:
         ):
             mock_sys.platform = "win32"
             base = "C:\\Users\\" + "x" * 300 + "\\file.bin"
-            extended = base + _LONGEST_SIDECAR_SUFFIX
-            abspath = extended.replace("/", "\\")
-            prefixed = _WIN32_LONG_PREFIX + abspath
-            tight = len(prefixed)
+            prefixed = _WIN32_LONG_PREFIX + base
+            tight = len(prefixed + _LONGEST_SIDECAR_SUFFIX)
             with (
                 patch("pyhaul.fs._get_path_max", return_value=tight),
                 patch("pyhaul.fs.safe_open_path", return_value=prefixed),
