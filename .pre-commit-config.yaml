@@ -49,6 +49,24 @@ repos:
       - id: check-json
         stages: [pre-push]
 
+  # Same commands as CI's lint job; they check the whole project, not only the pushed files.
+  - repo: local
+    hooks:
+      - id: mypy
+        name: mypy
+        entry: uv run mypy src tests examples
+        language: system
+        types: [python]
+        pass_filenames: false
+        stages: [pre-push]
+      - id: pyright
+        name: pyright
+        entry: uv run pyright
+        language: system
+        types: [python]
+        pass_filenames: false
+        stages: [pre-push]
+
   - repo: https://github.com/rhysd/actionlint
     rev: 914e7df21a07ef503a81201c76d2b11c789d3fca  # frozen: v1.7.12
     hooks:
