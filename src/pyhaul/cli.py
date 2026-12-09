@@ -53,6 +53,7 @@ EXIT_INTERRUPTED = 130
 _SEC_PER_MIN = 60
 _MIN_PER_HOUR = 60
 _MAX_RETRIES = 20
+_MAX_WAIT = 3600  # seconds; a longer Retry-After is treated as an error
 
 
 class ByteStandard(StrEnum):
@@ -452,6 +453,10 @@ class _InterruptState:
     def is_set(self) -> bool:
         return self.event.is_set()
 
+    def wait(self, seconds: float) -> None:
+        """Sleep for *seconds*, or until a signal arrives."""
+        self.event.wait(seconds)
+
 
 def _install_signal_handlers(state: _InterruptState) -> None:
     """First signal sets flag; second signal hard-exits."""
@@ -558,13 +563,20 @@ def _download_loop(  # noqa: C901, PLR0911
         except PartialHaulError as exc:
             printer.info(f"partial (attempt {attempt}/{_MAX_RETRIES}): {exc.reason}; resuming…")
             if state.bytes_read == 0:
-                time.sleep(min(2**attempt, 30))
+                interrupt.wait(min(2**attempt, 30))
             continue
         except KeyboardInterrupt:
             return EXIT_INTERRUPTED
         except UnexpectedStatusError as exc:
-            _print_err(f"unexpected HTTP {exc.status_code}: {exc.reason}")
-            return EXIT_ERROR
+            wait = max(exc.retry_after_seconds or 0, min(2**attempt, 60))
+            if not exc.is_transient or wait > _MAX_WAIT:
+                _print_err(f"unexpected HTTP {exc.status_code}: {exc.reason}")
+                return EXIT_ERROR
+            printer.info(
+                f"HTTP {exc.status_code} (attempt {attempt}/{_MAX_RETRIES}); retrying in {format_duration(wait)}…"
+            )
+            interrupt.wait(wait)
+            continue
         except ServerMisconfiguredError as exc:
             _print_err(f"server misconfigured: {exc}")
             return EXIT_ERROR
@@ -584,7 +596,7 @@ def _download_loop(  # noqa: C901, PLR0911
         printer.info(f"done: {format_bytes(n)} in {format_duration(elapsed)} ({format_bytes(int(avg))}/s)")
         return EXIT_OK
 
-    printer.err(f"gave up after {_MAX_RETRIES} resume attempts")
+    printer.err(f"gave up after {_MAX_RETRIES} attempts")
     return EXIT_ERROR
 
 
