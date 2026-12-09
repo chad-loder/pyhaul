@@ -1346,8 +1346,12 @@ use, depend on the <a class="autorefs autorefs-internal" title="            pyha
 </tbody>
 </table>
 <h2 id="resume-behavior">Resume behavior<a class="headerlink" href="#resume-behavior" title="Permanent link">&para;</a></h2>
-<p>The CLI automatically retries up to 20 times with exponential backoff. If the
-process is killed, re-run the same command — it resumes from the checkpoint.</p>
+<p>The CLI makes up to 20 attempts with exponential backoff. It retries when the
+connection drops and when the server answers with a temporary status such as
+429 or 503, and it waits at least as long as <code>Retry-After</code> asks. A wait of more
+than an hour, or any other status such as 404, ends the download with an error.
+If the process is killed, re-run the same command — it resumes from the
+checkpoint.</p>
 <p>Progress is written to <code>&lt;dest&gt;.part</code> and <code>&lt;dest&gt;.part.ctrl</code>. The destination
 file only appears after a successful download.</p>
 <h2 id="signal-handling">Signal handling<a class="headerlink" href="#signal-handling" title="Permanent link">&para;</a></h2>
