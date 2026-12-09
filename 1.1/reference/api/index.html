@@ -1341,6 +1341,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#pyhaul._types.HashBuilder.of_file" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        of_file
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -2465,6 +2476,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#pyhaul._types.HashBuilder.of_file" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        of_file
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -2924,8 +2946,9 @@ probes and gets the size from its own response.</p>
 servers often answer <code>HEAD</code> incompletely or not at all.  The body is
 never downloaded, even if the server ignores <code>Range</code>.</p>
 <p><em>client</em> and <em>headers</em> work as in :func:<code>~pyhaul.engine.haul</code>.  <em>options</em>
-can override the client's timeout, TLS verification and redirect
-settings for these requests.</p>
+can override the client's timeout and redirect settings for these
+requests.  <code>verify</code> works with requests and niquests; aiohttp supports
+only <code>False</code>, and httpx, urllib3 and wreq ignore it.</p>
 <p>Raises :class:<code>~pyhaul.UnexpectedStatusError</code> if the server doesn't
 offer the file, including for a redirect that the client doesn't follow.
 All errors from the HTTP library propagate unwrapped, including
@@ -3208,7 +3231,9 @@ you download it.  Treat the values as hints.</p>
 
 
         <p>Per-request settings that adapters pass to the HTTP client.</p>
-<p><code>None</code> means "use the client's default".</p>
+<p><code>None</code> means "use the client's default".  <code>verify</code> works with requests
+and niquests; aiohttp supports only <code>False</code>, and httpx, urllib3 and wreq
+ignore it.</p>
 
 
 
@@ -4024,6 +4049,28 @@ scheme and a host, or :class:<code>ValueError</code> is raised.</p>
     <div class="doc doc-contents ">
 
         <p>Compute the tree hash of a complete file on disk.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h4 id="pyhaul._types.HashBuilder.of_file" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code>            <code class="highlight language-python"><span class="n">of_file</span><span class="p">(</span><span class="n">path</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">Path</span><span class="p">,</span> <span class="n">block_size</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">8</span> <span class="o">*</span> <span class="mi">1024</span> <span class="o">*</span> <span class="mi">1024</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">HashBuilder</span></code>
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-staticmethod"><code>staticmethod</code></small>
+  </span>
+
+<a href="#pyhaul._types.HashBuilder.of_file" class="headerlink" title="Permanent link">&para;</a></h4>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Return a builder that has been fed all of the file at <em>path</em>.</p>
 
 
     </div>

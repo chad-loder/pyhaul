@@ -1447,12 +1447,10 @@ response, delivered fewer.”</p>
 <p>Supported HTTP clients obey transfer framing, so pyhaul does <strong>not</strong> add a
 separate “bytes received vs <code>Content-Length</code>” gate for overflow: the raw-byte
 iterator stops at the framing boundary.</p>
-<p>When <strong><code>Content-Range</code></strong> uses an unknown instance length (<strong><code>bytes start-end/\*</code></strong>),
-<strong><code>plan.extent</code></strong> may be <strong><code>None</code></strong>. In that case there is no declared total to
-compare against, so an early-terminated chunked body cannot be detected as
-incomplete here — only as success. That combination is uncommon (e.g. some
-large object stores); fixing it in general would require extra requests (such as
-<strong><code>HEAD</code></strong>) that pyhaul deliberately avoids.</p>
+<p>When <strong><code>Content-Range</code></strong> hides the total (<strong><code>bytes start-end/\*</code></strong>), pyhaul takes
+<strong><code>end</code></strong> as the last byte of the file and expects every byte up to it. If such a
+server also sends only part of what was asked for, pyhaul can't tell and returns
+that part as the complete file.</p>
 <h2 id="sidecar-file-naming-and-preflight">Sidecar file naming and preflight<a class="headerlink" href="#sidecar-file-naming-and-preflight" title="Permanent link">&para;</a></h2>
 <p>All sidecar files are derived from the caller-provided destination path by
 appending suffixes:</p>
@@ -1476,15 +1474,15 @@ appending suffixes:</p>
 <td>Binary checkpoint</td>
 </tr>
 <tr>
-<td><code>&lt;dest&gt;.part.ctrl.tmp</code></td>
-<td><code>&lt;dest&gt;.part.ctrl</code> + <code>.tmp</code></td>
+<td><code>&lt;dest&gt;.part.tmp</code></td>
+<td><code>&lt;dest&gt;.part</code> + <code>.tmp</code></td>
 <td>Ephemeral temp for atomic checkpoint writes</td>
 </tr>
 </tbody>
 </table>
 <p>For a destination <code>data/2024-vol01.csv.gz</code>, the files are
 <code>data/2024-vol01.csv.gz.part</code>, <code>data/2024-vol01.csv.gz.part.ctrl</code>, and
-(transiently) <code>data/2024-vol01.csv.gz.part.ctrl.tmp</code>.</p>
+(transiently) <code>data/2024-vol01.csv.gz.part.tmp</code>.</p>
 <h3 id="preflight-path-validation">Preflight path validation<a class="headerlink" href="#preflight-path-validation" title="Permanent link">&para;</a></h3>
 <p>Before making any HTTP request, <code>haul()</code> checks that the destination path plus
 the longest sidecar suffix (<code>.part.ctrl</code>) fits within the filesystem's limits.
@@ -1495,7 +1493,7 @@ This catches two independent constraints:</p>
    are measured in NFD-normalized UTF-8 bytes to match what APFS actually
    stores.</li>
 <li><strong>Full path length</strong> — <code>PATH_MAX</code> for the target filesystem. On Windows,
-   paths beyond 250 characters automatically get the <code>\\?\</code> extended-length
+   absolute paths beyond 240 characters automatically get the <code>\\?\</code> extended-length
    prefix, raising the effective limit to 32,767.</li>
 </ol>
 <p>If either check fails, <code>haul()</code> raises <a class="autorefs autorefs-internal" title="            pyhaul._types.DestinationError" href="../../reference/exceptions/#pyhaul._types.DestinationError"><code>DestinationError</code></a> immediately — before
@@ -1562,7 +1560,7 @@ sequence throughout:</p>
 <li><strong>Data first.</strong> Write bytes to the <code>.part</code> file, then call
    <code>fdatasync</code> to flush them to durable storage.</li>
 <li><strong>Checkpoint second.</strong> Serialize the new checkpoint, write it to
-   <code>&lt;dest&gt;.part.ctrl.tmp</code>, <code>fsync</code> the temp file, then <code>rename</code> it
+   <code>&lt;dest&gt;.part.tmp</code>, <code>fsync</code> the temp file, then <code>rename</code> it
    over <code>&lt;dest&gt;.part.ctrl</code>. Because <code>rename</code> is atomic on POSIX (and
    <code>replace</code> on Windows), the checkpoint on disk is always either the
    old version or the new version — never a half-written mix.</li>
@@ -1586,7 +1584,7 @@ is no intermediate state visible to other processes.</p>
 filesystem. A cross-filesystem "rename" is actually copy-then-delete,
 which is neither atomic nor crash-safe. pyhaul ensures this by
 constructing every sidecar file as a <strong>sibling of the destination</strong> —
-the <code>.part</code>, <code>.part.ctrl</code>, and <code>.part.ctrl.tmp</code> files all live in the
+the <code>.part</code>, <code>.part.ctrl</code>, and <code>.part.tmp</code> files all live in the
 same directory as the final destination. Since they share a directory,
 they are guaranteed to share a filesystem, and every rename in the
 pipeline is atomic.</p>
