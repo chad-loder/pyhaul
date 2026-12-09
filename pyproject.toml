@@ -116,7 +116,7 @@ lint = [
     "prek>=0.5.5",
     "pyright>=1.1.414",
     "tenacity>=9.1.4",
-    "ty>=0.0.84",
+    "ty>=1.2.0",
     "codespell>=2.4.3",
     "validate-pyproject[all]>=0.26",
     "interrogate>=1.7.0",
@@ -357,6 +357,24 @@ reportMissingTypeStubs = false
 # ---------------------------------------------------------------------------
 [tool.ty.src]
 include = ["src"]
+
+[tool.ty.terminal]
+error-on-warning = true
+
+[tool.ty.analysis]
+strict-equality-semantics = true
+strict-generic-narrowing = true
+
+# Rules that are off by default.
+[tool.ty.rules]
+blanket-ignore-comment = "error"
+disjoint-cast = "error"
+dynamic-function-decorator-return = "error"
+missing-type-argument = "error"
+possibly-missing-attribute = "error"
+possibly-missing-import = "error"
+possibly-unresolved-reference = "error"
+unsound-assignment = "error"
 
 [tool.pytest.ini_options]
 minversion = "8.0"

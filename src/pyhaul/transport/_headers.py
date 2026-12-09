@@ -174,7 +174,7 @@ class TransportHeaders(Mapping[str, str]):
 
     # ty compares this implementation, not the overloads above, against Mapping.get.
     @override
-    def get[T](self, key: object, default: T | None = None, /) -> str | T | None:  # ty: ignore[invalid-method-override]
+    def get[T](self, key: object, default: T | None = None, /) -> str | T | None:  # ty: ignore[incompatible-method-override]
         """Return the first value for *key*, or *default* if absent or not a ``str``."""
         idx = self._index.get(_norm_name(key)) if isinstance(key, str) else None
         return self._items[idx[0]][1] if idx is not None else default
