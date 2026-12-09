@@ -121,11 +121,9 @@ Hooks are split into two stages so WIP commits stay fast:
 | Stage | Runs when | What it checks | Time |
 |---|---|---|---|
 | **pre-commit** | every `git commit` | ruff (lint + format with auto-fix), trailing whitespace, line endings, merge conflicts, large files, commit signing | <1 s |
-| **pre-push** | every `git push` | YAML / TOML / JSON structure, actionlint, zizmor (workflow security), GitHub workflow schemas, Renovate config | ~5 s |
+| **pre-push** | every `git push` | YAML / TOML / JSON structure, actionlint, zizmor (workflow security), GitHub workflow schemas, Renovate config; mypy and pyright if Python files changed | ~5 s |
 
-Heavier project-aware tools (mypy, pyright, codespell, etc.)
-run only in CI and in `just lint` — they're not in the hooks, so local
-iteration stays snappy.
+The other checks (codespell, etc.) run only in CI and in `just lint`.
 
 ## Commit messages
 
