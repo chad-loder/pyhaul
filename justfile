@@ -240,7 +240,7 @@ _lint-workflows:
     {{ _lint_bundle }}
     run_quiet "actionlint"                  actionlint -no-color
     run_quiet "check-jsonschema (renovate.json)" uv run check-jsonschema --schemafile "https://docs.renovatebot.com/renovate-schema.json" renovate.json
-    run_quiet "zizmor"                      uv run zizmor -q .
+    run_quiet "zizmor"                      uv run zizmor -q --persona pedantic .
 
 [private]
 _lint-docs-fix:
