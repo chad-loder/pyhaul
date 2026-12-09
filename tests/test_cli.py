@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import argparse
+import signal
+import threading
+import time
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -20,6 +23,7 @@ from pyhaul._types import (
 from pyhaul.cli import (
     ByteStandard,
     Printer,
+    _InterruptState,
     build_parser,
     default_output,
     format_bytes,
@@ -318,7 +322,7 @@ class TestMainPartialHaul:
 
         monkeypatch.setattr("pyhaul.cli._run_haul", mock_haul)
         monkeypatch.setattr("pyhaul.cli._build_client", lambda _args: MagicMock())
-        monkeypatch.setattr("pyhaul.cli.time.sleep", lambda _s: None)
+        monkeypatch.setattr("pyhaul.cli._InterruptState.wait", lambda _self, _s: None)
         monkeypatch.setattr("pyhaul.cli._MAX_RETRIES", 3)
         result = main(["https://example.com/f.bin", "-o", str(tmp_path / "out.bin"), "-q"])
         assert result == 1
@@ -350,12 +354,69 @@ class TestMainServerMisconfigured:
 class TestMainUnexpectedStatus:
     def test_unexpected_status_returns_one(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         def mock_haul(dest: Path, client: object, url: str, state: HaulState, headers: dict[str, str]) -> CompleteHaul:
-            raise UnexpectedStatusError(429, TransportHeaders.from_pairs([("Retry-After", "60")]))
+            raise UnexpectedStatusError(404, TransportHeaders.from_pairs([]))
 
         monkeypatch.setattr("pyhaul.cli._run_haul", mock_haul)
         monkeypatch.setattr("pyhaul.cli._build_client", lambda _args: MagicMock())
         result = main(["https://example.com/f.bin", "-o", str(tmp_path / "out.bin"), "-q"])
         assert result == 1
+
+    @pytest.mark.parametrize(
+        ("status", "retry_after", "waits"),
+        [
+            (429, "60", [60, 60]),
+            (503, None, [2, 4]),
+            (503, "1", [2, 4]),
+        ],
+    )
+    def test_temporary_status_is_retried(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+        status: int,
+        retry_after: str | None,
+        waits: list[float],
+    ) -> None:
+        pytest.importorskip("niquests")
+        pairs = [("Retry-After", retry_after)] if retry_after else []
+        calls = 0
+        waited: list[float] = []
+
+        def mock_haul(dest: Path, client: object, url: str, state: HaulState, headers: dict[str, str]) -> CompleteHaul:
+            nonlocal calls
+            calls += 1
+            if calls < 3:
+                raise UnexpectedStatusError(status, TransportHeaders.from_pairs(pairs))
+            return _make_complete_haul()
+
+        monkeypatch.setattr("pyhaul.cli._run_haul", mock_haul)
+        monkeypatch.setattr("pyhaul.cli._build_client", lambda _args: MagicMock())
+        monkeypatch.setattr("pyhaul.cli._InterruptState.wait", lambda _self, s: waited.append(s))
+        result = main(["https://example.com/f.bin", "-o", str(tmp_path / "out.bin"), "-q"])
+        assert result == 0
+        assert waited == waits
+
+    def test_wait_over_an_hour_is_an_error(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        pytest.importorskip("niquests")
+        calls = 0
+
+        def mock_haul(dest: Path, client: object, url: str, state: HaulState, headers: dict[str, str]) -> CompleteHaul:
+            nonlocal calls
+            calls += 1
+            raise UnexpectedStatusError(503, TransportHeaders.from_pairs([("Retry-After", "3601")]))
+
+        monkeypatch.setattr("pyhaul.cli._run_haul", mock_haul)
+        monkeypatch.setattr("pyhaul.cli._build_client", lambda _args: MagicMock())
+        result = main(["https://example.com/f.bin", "-o", str(tmp_path / "out.bin"), "-q"])
+        assert result == 1
+        assert calls == 1
+
+    def test_signal_ends_the_wait(self) -> None:
+        interrupt = _InterruptState()
+        threading.Timer(0.05, interrupt.set, args=[signal.SIGINT]).start()
+        started = time.monotonic()
+        interrupt.wait(30)
+        assert time.monotonic() - started < 5
 
 
 class TestMainNetworkError:

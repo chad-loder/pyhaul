@@ -77,8 +77,12 @@ python -m pyhaul -H 'Cookie: x=1' -A 'my-bot/1.0' https://host/f.zip
 
 ## Resume behavior
 
-The CLI automatically retries up to 20 times with exponential backoff. If the
-process is killed, re-run the same command — it resumes from the checkpoint.
+The CLI makes up to 20 attempts with exponential backoff. It retries when the
+connection drops and when the server answers with a temporary status such as
+429 or 503, and it waits at least as long as `Retry-After` asks. A wait of more
+than an hour, or any other status such as 404, ends the download with an error.
+If the process is killed, re-run the same command — it resumes from the
+checkpoint.
 
 Progress is written to `<dest>.part` and `<dest>.part.ctrl`. The destination
 file only appears after a successful download.
