@@ -52,12 +52,10 @@ Supported HTTP clients obey transfer framing, so pyhaul does **not** add a
 separate “bytes received vs `Content-Length`” gate for overflow: the raw-byte
 iterator stops at the framing boundary.
 
-When **`Content-Range`** uses an unknown instance length (**`bytes start-end/\*`**),
-**`plan.extent`** may be **`None`**. In that case there is no declared total to
-compare against, so an early-terminated chunked body cannot be detected as
-incomplete here — only as success. That combination is uncommon (e.g. some
-large object stores); fixing it in general would require extra requests (such as
-**`HEAD`**) that pyhaul deliberately avoids.
+When **`Content-Range`** hides the total (**`bytes start-end/\*`**), pyhaul takes
+**`end`** as the last byte of the file and expects every byte up to it. If such a
+server also sends only part of what was asked for, pyhaul can't tell and returns
+that part as the complete file.
 
 ## Sidecar file naming and preflight
 

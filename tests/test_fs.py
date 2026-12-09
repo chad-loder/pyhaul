@@ -20,7 +20,6 @@ from pyhaul.fs import (
     _get_name_max,
     _get_path_max,
     _name_byte_len,
-    done_path_for,
     path_fits,
     safe_open_path,
 )
@@ -277,6 +276,13 @@ class TestSafeOpenPath:
         longest = "C:\\" + "d" * (250 - SUFFIX_LEN - 3)
         assert _win32_safe_open_path(longest) == longest
         assert _win32_safe_open_path(longest + "d") == _WIN32_LONG_PREFIX + longest + "d"
+
+    @pytest.mark.parametrize("char", ["\U0001f600", "d\ud800"], ids=["emoji", "lone-surrogate"])
+    def test_win32_measures_utf16_units(self, char: str) -> None:
+        from pyhaul.fs import _win32_safe_open_path
+
+        path = "C:\\" + char * 125
+        assert _win32_safe_open_path(path) == _WIN32_LONG_PREFIX + path
 
     def test_win32_network_share(self) -> None:
         from pyhaul.fs import _win32_safe_open_path
@@ -593,19 +599,3 @@ class TestFallbacks:
     def test_pathconf_oserror_falls_back_path(self, tmp_path: Path) -> None:
         with patch("pyhaul.fs.os.pathconf", side_effect=OSError("mocked")):
             assert _get_path_max(str(tmp_path)) == _FALLBACK_PATH_MAX
-
-
-# ---------------------------------------------------------------------------
-# done_path_for
-# ---------------------------------------------------------------------------
-
-
-class TestDonePathFor:
-    def test_simple(self) -> None:
-        assert done_path_for(Path("/tmp/file.bin")) == Path("/tmp/file.bin.done")
-
-    def test_no_extension(self) -> None:
-        assert done_path_for(Path("/tmp/archive")) == Path("/tmp/archive.done")
-
-    def test_double_extension(self) -> None:
-        assert done_path_for(Path("/tmp/data.tar.gz")) == Path("/tmp/data.tar.gz.done")

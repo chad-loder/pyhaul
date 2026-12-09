@@ -17,7 +17,7 @@ from pyhaul import (
     UnexpectedStatusError,
     parse_url,
 )
-from pyhaul._types import EMPTY_URL, _retry_after_raw_to_seconds
+from pyhaul._types import EMPTY_URL, HashBuilder, _retry_after_raw_to_seconds
 from pyhaul.transport._headers import TransportHeaders
 
 
@@ -34,6 +34,14 @@ def test_parse_url_accepts_valid_http_urls(raw: str) -> None:
     parsed = parse_url(raw)
     assert parsed == raw
     assert isinstance(parsed, str)
+
+
+def test_hash_builder_leaves_initial_hashes_alone() -> None:
+    initial = [b"first"]
+    hb = HashBuilder(block_size=4, initial_hashes=initial)
+    hb.update(b"full, and a partial block")
+    hb.finalize()
+    assert initial == [b"first"]
 
 
 @pytest.mark.parametrize("raw", ["", "   ", "\t\n"])

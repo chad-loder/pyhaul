@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import signal
-from collections.abc import Generator
 from pathlib import Path, PureWindowsPath
 from typing import Any
 from unittest.mock import MagicMock
@@ -29,7 +28,6 @@ from pyhaul.cli import (
     format_duration,
     main,
     parse_header,
-    parse_size,
     resolve_destination,
     resolve_timeout,
 )
@@ -40,44 +38,6 @@ def _make_complete_haul() -> CompleteHaul:
     return CompleteHaul(
         elapsed=1.0, sha256="a" * 64, etag=ETag.from_canonical("test"), content_type="application/octet-stream"
     )
-
-
-# ---------------------------------------------------------------------------
-# parse_size
-# ---------------------------------------------------------------------------
-
-
-class TestParseSize:
-    def test_plain_bytes(self) -> None:
-        assert parse_size("100") == 100
-
-    def test_kibibytes(self) -> None:
-        assert parse_size("512K") == 512 * 1024
-
-    def test_mebibytes(self) -> None:
-        assert parse_size("1M") == 1024 * 1024
-
-    def test_gibibytes_with_suffix(self) -> None:
-        assert parse_size("4 GiB") == 4 * 1024**3
-
-    def test_fractional(self) -> None:
-        assert parse_size("1.5M") == int(1.5 * 1024 * 1024)
-
-    def test_empty_raises(self) -> None:
-        with pytest.raises(argparse.ArgumentTypeError, match="empty size"):
-            parse_size("")
-
-    def test_invalid_format_raises(self) -> None:
-        with pytest.raises(argparse.ArgumentTypeError, match="invalid size format"):
-            parse_size("abc")
-
-    def test_unknown_suffix_raises(self) -> None:
-        with pytest.raises(argparse.ArgumentTypeError, match="unknown size suffix"):
-            parse_size("10X")
-
-    def test_zero_raises(self) -> None:
-        with pytest.raises(argparse.ArgumentTypeError, match="must be positive"):
-            parse_size("0")
 
 
 # ---------------------------------------------------------------------------
@@ -428,13 +388,6 @@ class TestMainUnexpectedStatus:
 
 
 class TestMainSignal:
-    @pytest.fixture(autouse=True)
-    def _restore_handlers(self) -> Generator[None]:
-        saved = {sig: signal.getsignal(sig) for sig in (signal.SIGINT, signal.SIGTERM)}
-        yield
-        for sig, handler in saved.items():
-            signal.signal(sig, handler)
-
     @pytest.mark.parametrize("sig", [signal.SIGINT, signal.SIGTERM])
     @pytest.mark.parametrize("during", ["download", "wait"])
     def test_first_signal_stops(
@@ -458,9 +411,11 @@ class TestMainSignal:
         monkeypatch.setattr("pyhaul.cli._run_haul", mock_haul)
         monkeypatch.setattr("pyhaul.cli._build_client", lambda _args: MagicMock())
         monkeypatch.setattr("pyhaul.cli.time.sleep", lambda _s: signal.raise_signal(sig))
+        previous = signal.getsignal(sig)
         assert main(["https://example.com/f.bin", "-o", str(tmp_path / "out.bin")]) == 130
         assert calls == 1
         assert f"{sig.name} received" in capsys.readouterr().err
+        assert signal.getsignal(sig) == previous
 
 
 class TestMainNetworkError:

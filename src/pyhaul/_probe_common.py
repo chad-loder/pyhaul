@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from http import HTTPStatus
 
 from pyhaul._engine_common import unexpected_status
-from pyhaul._types import ContentRangeError, ETag, ProbeResult, Url, parse_etag, parse_url
+from pyhaul._types import ContentRangeError, ETag, ProbeResult, Url, parse_etag, require_url
 from pyhaul.content_range import parse_content_length, parse_content_range
 from pyhaul.headers import DEFAULT_HEADERS, merge_headers
 from pyhaul.transport._headers import TransportHeaders
@@ -152,7 +152,7 @@ def run_probe_sync(
         msg = "client must coerce to TransportSession (same adapters as haul)"
         raise TypeError(msg)
 
-    parsed = parse_url(url)
+    parsed = require_url(url)
     head: _Snapshot | None = None
     get: _Snapshot | None = None
     with _original_errors():
@@ -185,7 +185,7 @@ async def run_probe_async(
         msg = "client must coerce to AsyncTransportSession (same adapters as haul_async)"
         raise TypeError(msg)
 
-    parsed = parse_url(url)
+    parsed = require_url(url)
     head: _Snapshot | None = None
     get: _Snapshot | None = None
     with _original_errors():

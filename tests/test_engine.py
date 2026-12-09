@@ -143,6 +143,16 @@ def _make_416_response(total: int, etag: str = '"test"') -> MockResponse:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize("url", ["", " "])
+def test_empty_url_is_rejected(tmp_path: Path, url: str) -> None:
+    from pyhaul import haul, probe
+
+    with pytest.raises(ValueError, match="url is empty"):
+        haul(url, MockSession(), dest=tmp_path / "out.bin")
+    with pytest.raises(ValueError, match="url is empty"):
+        probe(url, MockSession())
+
+
 class TestDestination:
     def test_longest_accepted_name_can_be_downloaded(self, tmp_path: Path) -> None:
         """On Windows, this path is also too long without the ``\\\\?\\`` prefix."""
@@ -319,6 +329,21 @@ class TestFreshDownload206UnknownTotal:
 
         assert isinstance(result, CompleteHaul)
         assert dest.read_bytes() == body
+
+    def test_truncated_body_is_resumed(self, tmp_path: Path) -> None:
+        from pyhaul.engine import haul
+
+        session = MockSession()
+        session.add_response(MockResponse(206, {"Content-Range": "bytes 0-9/*", "ETag": '"test"'}, b"01234"))
+        session.add_response(MockResponse(206, {"Content-Range": "bytes 5-9/*", "ETag": '"test"'}, b"56789"))
+
+        dest = tmp_path / "out.bin"
+        with pytest.raises(PartialHaulError):
+            haul(_TEST_URL, session, dest=dest)
+        assert not dest.exists()
+
+        haul(_TEST_URL, session, dest=dest)
+        assert dest.read_bytes() == b"0123456789"
 
 
 class TestFreshDownload200Fallback:

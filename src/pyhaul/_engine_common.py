@@ -34,7 +34,7 @@ from pyhaul._types import (
     Url,
     format_entity_tag_for_http_header,
     parse_etag,
-    parse_url,
+    require_url,
 )
 from pyhaul.alloc import allocate_file
 from pyhaul.checkpoint import LATEST_VERSION, Checkpoint, registry
@@ -43,6 +43,7 @@ from pyhaul.fs import path_fits, safe_open_path
 from pyhaul.headers import DEFAULT_HEADERS, merge_headers
 from pyhaul.persist import (
     ctrl_path_for,
+    fsync_dir,
     remove_durably,
     write_atomic,
 )
@@ -149,7 +150,7 @@ def prepare_haul(
         raise DestinationError(f"destination path is too long for sidecar files: {dest_path}")
     dest_path = Path(safe_open_path(dest_path))
 
-    parsed_url = parse_url(url)
+    parsed_url = require_url(url)
     part_path = dest_path.with_suffix(dest_path.suffix + ".part")
     ctrl_path = ctrl_path_for(part_path)
 
@@ -427,7 +428,10 @@ def _plan_206(
         _restart(prep, state, f"resource changed: {change}")
 
     new_rl = cr.instance_length
-    new_extent = (cr.instance_length - prep.start) if cr.instance_length is not None else None
+    # Without a total, the end of the range is taken as the end of the file. A
+    # server that also sends less than was asked for can't be told apart.
+    total = cr.instance_length if cr.instance_length is not None else cr.start + cr.content_length
+    new_extent = total - prep.start
 
     # Resume hash state
     hb = HashBuilder(block_size=prep.block_size, initial_hashes=prep.hashes)
@@ -603,9 +607,8 @@ def store_chunk(fd: int, chunk: Buffer, plan: StreamPlan, prep: PrepareHaul, sta
 def after_stream(plan: StreamPlan, prep: PrepareHaul, state: HaulState) -> CompleteHaul:
     """Post-loop: compare ``cursor`` to ``extent`` when known, trim junk tail, finalize.
 
-    When ``plan.extent`` is ``None`` (e.g. **206** with ``Content-Range`` whose
-    total length is ``*``), there is no byte budget for ``cursor`` to satisfy,
-    so a truncated chunked body cannot be detected as incomplete here.
+    ``plan.extent`` is ``None`` for a **200** without ``Content-Length``. Only
+    the HTTP client can then detect a truncated body.
     """
     if plan.extent is not None and plan.cursor < plan.extent:
         save_checkpoint(prep.ctrl_path, plan, prep)
@@ -651,7 +654,8 @@ def finalize(
 ) -> CompleteHaul:
     """Rename ``.part`` -> dest, delete ``.ctrl``, hash the result."""
     part_path.replace(dest_path)
-    remove_durably(ctrl_path)
+    ctrl_path.unlink(missing_ok=True)
+    fsync_dir(dest_path.parent)
     state.is_complete = True
     state.valid_length = valid_length
     return CompleteHaul(

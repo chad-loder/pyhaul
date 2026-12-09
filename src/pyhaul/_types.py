@@ -23,12 +23,6 @@ format_entity_tag_for_http_header = _etag.format_entity_tag_for_http_header
 is_weak_validator = _etag.is_weak_validator
 parse_etag = _etag.parse_etag
 
-ByteOffset = NewType("ByteOffset", int)
-"""Absolute byte offset from the start of the download target."""
-
-ByteLength = NewType("ByteLength", int)
-"""Byte count — length of a range, piece, or buffer."""
-
 Url = NewType("Url", str)
 """An http(s) URL that has passed :func:`parse_url`."""
 
@@ -110,6 +104,14 @@ def parse_url(raw: str) -> Url:
     if not parsed.netloc:
         raise ValueError(f"url is missing a host: {raw!r}")
     return Url(raw)
+
+
+def require_url(raw: str) -> Url:
+    """Like :func:`parse_url`, but raise :class:`ValueError` for empty input too."""
+    url = parse_url(raw)
+    if not url:
+        raise ValueError("url is empty")
+    return url
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -340,7 +342,7 @@ class HashBuilder:
 
     def __init__(self, block_size: int, initial_hashes: list[bytes] | None = None) -> None:
         self.block_size = block_size
-        self.completed_hashes = initial_hashes or []
+        self.completed_hashes = list(initial_hashes or ())
         self._current_hash = hashlib.sha256()
         self._block_pos = 0  # bytes into the current block
 

@@ -303,6 +303,18 @@ def test_starting_over_syncs_checkpoint_removal_before_part_changes(
     assert at_sync[0] == (False, part)
 
 
+def test_directory_is_synced_after_a_download_without_checkpoints(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Without the sync, a power cut could undo the rename to dest."""
+    dest = tmp_path / "out.bin"
+    at_sync: list[tuple[Path, bool]] = []
+    monkeypatch.setattr(_engine_common, "fsync_dir", lambda directory: at_sync.append((directory, dest.exists())))
+    haul(_URL, _Server(_V1, '"v1"'), dest=dest)
+
+    assert at_sync == [(tmp_path, True)]
+
+
 def test_trimmed_file_is_synced_before_it_reaches_dest(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Without the sync, a power cut could leave junk at the end of dest."""
     dest = _stage(tmp_path, _V1 + b"junk", 40)
