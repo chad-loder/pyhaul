@@ -91,3 +91,6 @@ file only appears after a successful download.
 
 - **First SIGINT/SIGTERM:** saves resume state and exits with code 130.
 - **Second signal:** hard-exits immediately via `os._exit`.
+
+With `--http-backend wreq`, a signal takes effect only when more data arrives or
+the read times out, so set `--read-timeout` if the server may stall.

@@ -15,13 +15,13 @@ Exit codes follow UNIX convention::
 from __future__ import annotations
 
 import argparse
+import functools
 import importlib.util
 import logging
 import os
 import re
 import signal
 import sys
-import threading
 import time
 from enum import StrEnum
 from pathlib import Path
@@ -121,10 +121,12 @@ def parse_header(raw: str) -> tuple[str, str]:
 
 
 def default_output(url: str) -> str:
-    """Derive a local filename from a URL, curl ``-O`` style."""
-    path = urlparse(url).path
-    name = path.rstrip("/").rsplit("/", 1)[-1] if path else ""
-    return name or "index.html"
+    """Derive a local filename from a URL, curl ``-O`` style.
+
+    The result never names another directory, even on Windows, where a URL can contain a backslash or a drive.
+    """
+    name = Path(urlparse(url).path.rstrip("/").rsplit("/", 1)[-1]).name
+    return "index.html" if name in {"", ".."} else name
 
 
 def format_bytes(size: float, std: ByteStandard = ByteStandard.IEC, prec: int = 1) -> str:
@@ -322,7 +324,8 @@ def resolve_destination(args: argparse.Namespace) -> Path:
         out_dir = Path(args.output_dir).expanduser()
         out_dir.mkdir(parents=True, exist_ok=True)
         dest = out_dir / (dest.name if dest.is_absolute() else dest)
-    return dest.expanduser().resolve()
+    # A name from a URL such as https://example.com/~alice is not a home directory.
+    return (dest.expanduser() if args.output else dest).resolve()
 
 
 def _build_client(args: argparse.Namespace) -> object:
@@ -351,7 +354,8 @@ def _build_client(args: argparse.Namespace) -> object:
 def _build_niquests(args: argparse.Namespace) -> object:
     import niquests
 
-    sess = niquests.Session()
+    timeout = resolve_timeout(args)
+    sess = niquests.Session() if timeout is None else niquests.Session(timeout=timeout)
     if args.proxy:
         sess.proxies = {"http": args.proxy, "https": args.proxy}
     if args.insecure:
@@ -363,6 +367,11 @@ def _build_requests(args: argparse.Namespace) -> object:
     import requests
 
     sess = requests.Session()
+    timeout = resolve_timeout(args)
+    if timeout is not None:
+        # requests has no timeout setting on the session.
+        request = functools.partial(sess.request, timeout=timeout)
+        sess.request = request  # type: ignore[method-assign]  # ty: ignore[invalid-assignment]
     if args.proxy:
         sess.proxies = {"http": args.proxy, "https": args.proxy}
     if args.insecure:
@@ -387,7 +396,9 @@ def _build_httpx(args: argparse.Namespace) -> object:
 def _build_urllib3(args: argparse.Namespace) -> object:
     import urllib3
 
-    kw: dict[str, object] = {}
+    # Follow redirects only: _download_loop retries, and it limits how long a server can make it wait.
+    retries = urllib3.Retry(connect=0, read=0, status=0, other=0, redirect=10, respect_retry_after_header=False)
+    kw: dict[str, object] = {"retries": retries}
     timeout = resolve_timeout(args)
     if timeout is not None:
         kw["timeout"] = urllib3.Timeout(connect=timeout[0], read=timeout[1]) if isinstance(timeout, tuple) else timeout
@@ -431,40 +442,16 @@ def _close_client(client: object) -> None:
 # ---------------------------------------------------------------------------
 
 
-class _InterruptState:
-    """Async-signal-safe interrupt state.
-
-    Signal handlers must only perform async-signal-safe operations.
-    These handlers only set a ``threading.Event``, assign an
-    attribute, and call ``os._exit`` (a raw syscall wrapper that is
-    documented as safe from a signal handler). No stdio, no logging, no
-    lock acquisition.
-    """
-
-    def __init__(self) -> None:
-        self.event = threading.Event()
-        self.signum: int = 0
-
-    def set(self, signum: int) -> None:
-        self.signum = signum
-        self.event.set()
-
-    @property
-    def is_set(self) -> bool:
-        return self.event.is_set()
-
-    def wait(self, seconds: float) -> None:
-        """Sleep for *seconds*, or until a signal arrives."""
-        self.event.wait(seconds)
-
-
-def _install_signal_handlers(state: _InterruptState) -> None:
-    """First signal sets flag; second signal hard-exits."""
+def _install_signal_handlers() -> None:
+    """First signal raises ``KeyboardInterrupt``, so ``haul()`` saves its progress; second signal hard-exits."""
+    received = False
 
     def handle(signum: int, _frame: FrameType | None) -> None:
-        if state.is_set:
+        nonlocal received
+        if received:
             os._exit(EXIT_INTERRUPTED)
-        state.set(signum)
+        received = True
+        raise KeyboardInterrupt(signal.Signals(signum).name)
 
     for sig in (signal.SIGINT, signal.SIGTERM):
         try:
@@ -530,12 +517,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         headers["User-Agent"] = args.user_agent
 
     try:
+        _install_signal_handlers()
         return _download_loop(url, client, dest, printer, headers=headers)
+    except KeyboardInterrupt as exc:
+        printer.info(f"{str(exc) or 'SIGINT'} received; resume state saved")
+        return EXIT_INTERRUPTED
     finally:
         _close_client(client)
 
 
-def _download_loop(  # noqa: C901, PLR0911
+def _download_loop(  # noqa: PLR0911
     url: str,
     client: object,
     dest: Path,
@@ -543,19 +534,11 @@ def _download_loop(  # noqa: C901, PLR0911
     *,
     headers: dict[str, str],
 ) -> int:
-    interrupt = _InterruptState()
-    _install_signal_handlers(interrupt)
-
     printer.info(f"{url} → {dest}")
     t_start = time.monotonic()
     state = HaulState()
 
     for attempt in range(1, _MAX_RETRIES + 1):
-        if interrupt.is_set:
-            name = signal.Signals(interrupt.signum).name
-            printer.info(f"{name} received; resume state saved")
-            return EXIT_INTERRUPTED
-
         state.bytes_read = 0
 
         try:
@@ -563,10 +546,8 @@ def _download_loop(  # noqa: C901, PLR0911
         except PartialHaulError as exc:
             printer.info(f"partial (attempt {attempt}/{_MAX_RETRIES}): {exc.reason}; resuming…")
             if state.bytes_read == 0:
-                interrupt.wait(min(2**attempt, 30))
+                time.sleep(min(2**attempt, 30))
             continue
-        except KeyboardInterrupt:
-            return EXIT_INTERRUPTED
         except UnexpectedStatusError as exc:
             wait = max(exc.retry_after_seconds or 0, min(2**attempt, 60))
             if not exc.is_transient or wait > _MAX_WAIT:
@@ -575,7 +556,7 @@ def _download_loop(  # noqa: C901, PLR0911
             printer.info(
                 f"HTTP {exc.status_code} (attempt {attempt}/{_MAX_RETRIES}); retrying in {format_duration(wait)}…"
             )
-            interrupt.wait(wait)
+            time.sleep(wait)
             continue
         except ServerMisconfiguredError as exc:
             _print_err(f"server misconfigured: {exc}")

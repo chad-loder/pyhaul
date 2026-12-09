@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import argparse
 import signal
-import threading
-import time
-from pathlib import Path
+from collections.abc import Generator
+from pathlib import Path, PureWindowsPath
+from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
@@ -23,7 +23,6 @@ from pyhaul._types import (
 from pyhaul.cli import (
     ByteStandard,
     Printer,
-    _InterruptState,
     build_parser,
     default_output,
     format_bytes,
@@ -120,6 +119,18 @@ class TestDefaultOutput:
     def test_empty_path(self) -> None:
         assert default_output("https://example.com/") == "index.html"
 
+    @pytest.mark.parametrize("segment", [".", ".."])
+    def test_dot_segment(self, segment: str) -> None:
+        assert default_output(f"https://example.com/a/{segment}") == "index.html"
+
+    @pytest.mark.parametrize(
+        ("segment", "name"),
+        [(r"..\..\x.bat", "x.bat"), (r"C:\x.bat", "x.bat"), ("C:x.bat", "x.bat"), (r"a\..", "index.html")],
+    )
+    def test_windows_path_in_url(self, monkeypatch: pytest.MonkeyPatch, segment: str, name: str) -> None:
+        monkeypatch.setattr("pyhaul.cli.Path", PureWindowsPath)
+        assert default_output(f"https://example.com/{segment}") == name
+
 
 # ---------------------------------------------------------------------------
 # format_bytes
@@ -208,6 +219,10 @@ class TestResolveDestination:
         )
         result = resolve_destination(ns)
         assert result.name == "data.tar.gz"
+
+    def test_tilde_in_url_is_not_a_home_directory(self) -> None:
+        ns = argparse.Namespace(url="https://example.com/~alice/", output=None, output_dir=None, remote_name=False)
+        assert resolve_destination(ns) == Path.cwd().resolve() / "~alice"
 
     def test_output_dir_created(self, tmp_path: Path) -> None:
         out_dir = tmp_path / "new" / "deep"
@@ -322,7 +337,7 @@ class TestMainPartialHaul:
 
         monkeypatch.setattr("pyhaul.cli._run_haul", mock_haul)
         monkeypatch.setattr("pyhaul.cli._build_client", lambda _args: MagicMock())
-        monkeypatch.setattr("pyhaul.cli._InterruptState.wait", lambda _self, _s: None)
+        monkeypatch.setattr("pyhaul.cli.time.sleep", lambda _s: None)
         monkeypatch.setattr("pyhaul.cli._MAX_RETRIES", 3)
         result = main(["https://example.com/f.bin", "-o", str(tmp_path / "out.bin"), "-q"])
         assert result == 1
@@ -391,7 +406,7 @@ class TestMainUnexpectedStatus:
 
         monkeypatch.setattr("pyhaul.cli._run_haul", mock_haul)
         monkeypatch.setattr("pyhaul.cli._build_client", lambda _args: MagicMock())
-        monkeypatch.setattr("pyhaul.cli._InterruptState.wait", lambda _self, s: waited.append(s))
+        monkeypatch.setattr("pyhaul.cli.time.sleep", waited.append)
         result = main(["https://example.com/f.bin", "-o", str(tmp_path / "out.bin"), "-q"])
         assert result == 0
         assert waited == waits
@@ -411,12 +426,41 @@ class TestMainUnexpectedStatus:
         assert result == 1
         assert calls == 1
 
-    def test_signal_ends_the_wait(self) -> None:
-        interrupt = _InterruptState()
-        threading.Timer(0.05, interrupt.set, args=[signal.SIGINT]).start()
-        started = time.monotonic()
-        interrupt.wait(30)
-        assert time.monotonic() - started < 5
+
+class TestMainSignal:
+    @pytest.fixture(autouse=True)
+    def _restore_handlers(self) -> Generator[None]:
+        saved = {sig: signal.getsignal(sig) for sig in (signal.SIGINT, signal.SIGTERM)}
+        yield
+        for sig, handler in saved.items():
+            signal.signal(sig, handler)
+
+    @pytest.mark.parametrize("sig", [signal.SIGINT, signal.SIGTERM])
+    @pytest.mark.parametrize("during", ["download", "wait"])
+    def test_first_signal_stops(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+        sig: signal.Signals,
+        during: str,
+    ) -> None:
+        pytest.importorskip("niquests")
+        calls = 0
+
+        def mock_haul(dest: Path, client: object, url: str, state: HaulState, headers: dict[str, str]) -> CompleteHaul:
+            nonlocal calls
+            calls += 1
+            if during == "download":
+                signal.raise_signal(sig)
+            raise PartialHaulError("truncated")
+
+        monkeypatch.setattr("pyhaul.cli._run_haul", mock_haul)
+        monkeypatch.setattr("pyhaul.cli._build_client", lambda _args: MagicMock())
+        monkeypatch.setattr("pyhaul.cli.time.sleep", lambda _s: signal.raise_signal(sig))
+        assert main(["https://example.com/f.bin", "-o", str(tmp_path / "out.bin")]) == 130
+        assert calls == 1
+        assert f"{sig.name} received" in capsys.readouterr().err
 
 
 class TestMainNetworkError:
@@ -461,6 +505,25 @@ class TestMainQuiet:
 
 
 class TestBuildClient:
+    @pytest.mark.parametrize("backend", ["niquests", "requests"])
+    def test_timeout_options(self, backend: str) -> None:
+        pytest.importorskip(backend)
+        from pyhaul.cli import _build_client
+
+        options = ["--connect-timeout", "3", "--read-timeout", "7"]
+        client: Any = _build_client(build_parser().parse_args(["--http-backend", backend, *options, "https://x.com/f"]))
+        timeout = client.timeout if backend == "niquests" else client.request.keywords["timeout"]
+        assert timeout == (3, 7)
+
+    def test_urllib3_leaves_retries_to_the_cli(self) -> None:
+        pytest.importorskip("urllib3")
+        from pyhaul.cli import _build_client
+
+        client: Any = _build_client(build_parser().parse_args(["--http-backend", "urllib3", "https://x.com/f"]))
+        retries = client.connection_pool_kw["retries"]
+        assert not retries.is_retry("GET", 503, has_retry_after=True)
+        assert (retries.connect, retries.read, retries.redirect) == (0, 0, 10)
+
     def test_build_niquests(self) -> None:
         niquests = pytest.importorskip("niquests")
         from pyhaul.cli import _build_client

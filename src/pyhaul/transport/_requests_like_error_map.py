@@ -36,6 +36,8 @@ def map_requests_like_transport_errors(exc: ModuleType) -> Generator[None]:
         if isinstance(find_ssl_error(e), ssl.SSLEOFError):
             raise TransportConnectionError(str(e)) from e
         raise TransportTLSError(str(e)) from e
+    except (exc.TooManyRedirects, exc.InvalidURL, exc.InvalidSchema, exc.MissingSchema, exc.InvalidHeader) as e:
+        raise TransportError(str(e)) from e  # a retry won't fix these
     except exc.RequestException as e:
         raise TransportConnectionError(str(e)) from e
     except Exception as e:

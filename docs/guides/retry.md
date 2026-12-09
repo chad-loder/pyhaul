@@ -205,7 +205,7 @@ For the short version, see [When a download fails](../reference/exceptions.md#wh
 | Exception | Retry? | Why |
 | --- | --- | --- |
 | [`PartialHaulError`][pyhaul._types.PartialHaulError] | Yes | Retryable network error, like a dropped connection or a timeout; progress is saved |
-| Your HTTP library's exception | No | A retry won't fix it, for example a bad certificate |
+| Your HTTP library's exception | No | A retry won't fix it, for example a bad certificate or a redirect loop |
 | [`UnexpectedStatusError`][pyhaul._types.UnexpectedStatusError] | Caller decides | `exc.is_transient` is True for common temporary statuses (408, 425, 429, many 5xx, CDN codes); `exc.is_server_error` is True for any HTTP 5xx |
 | [`ServerMisconfiguredError`][pyhaul._types.ServerMisconfiguredError] | No | Server violates HTTP in a way that prevents safe resume |
 | [`DestinationError`][pyhaul._types.DestinationError] | No | Path problem — retrying won't fix it |
