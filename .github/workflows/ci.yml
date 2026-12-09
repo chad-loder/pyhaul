@@ -49,6 +49,10 @@ jobs:
               - 'src/pyhaul/engine.py'
               - 'src/pyhaul/fs.py'
               - 'src/pyhaul/persist.py'
+            macos_sensitive:
+              - 'src/pyhaul/alloc.py'
+              - 'src/pyhaul/fs.py'
+              - 'src/pyhaul/persist.py'
             lockfile:
               - 'uv.lock'
             config:
@@ -72,6 +76,7 @@ jobs:
           CHANGED_SRC: ${{ steps.changes.outputs.src }}
           CHANGED_TESTS: ${{ steps.changes.outputs.tests }}
           CHANGED_OS: ${{ steps.changes.outputs.os_sensitive }}
+          CHANGED_MACOS: ${{ steps.changes.outputs.macos_sensitive }}
           CHANGED_LOCK: ${{ steps.changes.outputs.lockfile }}
           CHANGED_CONFIG: ${{ steps.changes.outputs.config }}
           CHANGED_CI: ${{ steps.changes.outputs.ci }}
@@ -85,9 +90,12 @@ jobs:
             echo "run-tests=false" >> "$GITHUB_OUTPUT"
           fi
 
-          # Tri-OS: trunk merges, lockfile changes, CI/tooling edits, or fs-sensitive code paths.
-          if [[ "$ALWAYS_FULL" == "true" || "$CHANGED_OS" == "true" || "$CHANGED_LOCK" == "true" || "$CHANGED_CI" == "true" || "$CHANGED_TOOLING" == "true" ]]; then
+          # macOS runners are scarce: PRs use one only for file system code and CI changes.
+          if [[ "$ALWAYS_FULL" == "true" || "$CHANGED_MACOS" == "true" || "$CHANGED_CI" == "true" ]]; then
             echo 'os-matrix=["ubuntu-latest","windows-latest","macos-latest"]' >> "$GITHUB_OUTPUT"
+            echo "coverage-floor=85" >> "$GITHUB_OUTPUT"
+          elif [[ "$CHANGED_OS" == "true" || "$CHANGED_LOCK" == "true" || "$CHANGED_TOOLING" == "true" ]]; then
+            echo 'os-matrix=["ubuntu-latest","windows-latest"]' >> "$GITHUB_OUTPUT"
             echo "coverage-floor=85" >> "$GITHUB_OUTPUT"
           else
             echo 'os-matrix=["ubuntu-latest"]' >> "$GITHUB_OUTPUT"
