@@ -9,6 +9,75 @@ Released versions are published to PyPI at <https://pypi.org/project/pyhaul/#his
 
 <!-- version list -->
 
+## v1.1.1 (2026-12-08) — [Release](https://github.com/chad-loder/pyhaul/releases/tag/v1.1.1) · [PyPI](https://pypi.org/project/pyhaul/1.1.1)
+
+Fixes for interrupted downloads, damaged files and the `pyhaul` command. Downloads started with
+1.0.0 or 1.1.0 still resume.
+
+### Behavior Changes
+
+- **requests, niquests, urllib3**: A redirect loop, or an invalid URL or header, raises the library's
+  own error instead of `PartialHaulError`, so retry loops no longer repeat it
+  ([#182](https://github.com/chad-loder/pyhaul/pull/182))
+- An empty URL raises `ValueError`, as documented
+  ([#185](https://github.com/chad-loder/pyhaul/pull/185))
+- A destination without a file name raises `DestinationError`
+  ([#170](https://github.com/chad-loder/pyhaul/pull/170))
+
+### Bug Fixes
+
+#### Resuming and crash safety
+
+- Raise `PartialHaulError` when a `206` without a total length or `Content-Length` is cut short. The
+  truncated file was accepted as complete ([#185](https://github.com/chad-loder/pyhaul/pull/185))
+- Check the last saved block before resuming, and every block when the server answers that `.part`
+  is already complete ([#172](https://github.com/chad-loder/pyhaul/pull/172))
+- Start over when the header of the control file is damaged
+  ([#167](https://github.com/chad-loder/pyhaul/pull/167))
+- Save progress when Ctrl-C or an error in a callback stops `haul()`
+  ([#168](https://github.com/chad-loder/pyhaul/pull/168))
+- Keep the checkpoint usable when `haul_async()` is interrupted between writing and hashing a chunk
+  ([#173](https://github.com/chad-loder/pyhaul/pull/173))
+- Sync the directory after every download, so a power cut can't undo the final rename of a small
+  file ([#185](https://github.com/chad-loder/pyhaul/pull/185))
+
+#### Async, paths and Windows
+
+- Don't block the event loop while `haul_async()` checks saved bytes
+  ([#169](https://github.com/chad-loder/pyhaul/pull/169))
+- Support the longest file names, and long Windows paths on network shares, in deep directories or
+  with emoji ([#170](https://github.com/chad-loder/pyhaul/pull/170),
+  [#185](https://github.com/chad-loder/pyhaul/pull/185))
+
+#### Command line
+
+- Retry `429`, `503` and other temporary statuses, and honor `Retry-After` up to one hour
+  ([#177](https://github.com/chad-loder/pyhaul/pull/177))
+- Stop on the first Ctrl-C or SIGTERM, and save progress
+  ([#177](https://github.com/chad-loder/pyhaul/pull/177),
+  [#182](https://github.com/chad-loder/pyhaul/pull/182))
+- Apply `--connect-timeout` and `--read-timeout` with niquests and requests
+  ([#182](https://github.com/chad-loder/pyhaul/pull/182))
+- Never let a file name taken from the URL point outside the current directory
+  ([#182](https://github.com/chad-loder/pyhaul/pull/182))
+
+### Documentation
+
+- Simplify the retry examples ([#176](https://github.com/chad-loder/pyhaul/pull/176))
+- Say which HTTP libraries support `TransportRequestOptions.verify`
+  ([#185](https://github.com/chad-loder/pyhaul/pull/185))
+
+### Continuous Integration
+
+- Upload coverage without a stored token ([#180](https://github.com/chad-loder/pyhaul/pull/180))
+- Unblock Renovate updates and run fewer macOS jobs
+  ([#156](https://github.com/chad-loder/pyhaul/pull/156),
+  [#178](https://github.com/chad-loder/pyhaul/pull/178))
+- Update zizmor and ty, and run the type checkers before each push
+  ([#175](https://github.com/chad-loder/pyhaul/pull/175),
+  [#179](https://github.com/chad-loder/pyhaul/pull/179),
+  [#183](https://github.com/chad-loder/pyhaul/pull/183))
+
 ## v1.1.0 (2026-12-08) — [Release](https://github.com/chad-loder/pyhaul/releases/tag/v1.1.0) · [PyPI](https://pypi.org/project/pyhaul/1.1.0)
 
 Mostly reliability fixes for edge cases: badly behaved servers, and downloads that are interrupted
