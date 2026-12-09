@@ -43,8 +43,11 @@ def map_urllib3_transport_errors() -> Generator[None]:
         error = e.reason if isinstance(e, _urllib3_exceptions.MaxRetryError) else e
         if isinstance(error, _urllib3_exceptions.SSLError) and not isinstance(find_ssl_error(error), ssl.SSLEOFError):
             raise TransportTLSError(str(e)) from e
+        # ResponseError also covers a pool that ran out of retries for a status such as 503.
+        if isinstance(error, _urllib3_exceptions.ResponseError) and str(error) == "too many redirects":
+            raise TransportError(str(e)) from e
         raise TransportConnectionError(str(e)) from e
-    except _urllib3_exceptions.DecodeError as e:
+    except (_urllib3_exceptions.DecodeError, _urllib3_exceptions.LocationValueError) as e:
         raise TransportError(str(e)) from e
     except _urllib3_exceptions.HTTPError as e:
         raise TransportConnectionError(str(e)) from e
