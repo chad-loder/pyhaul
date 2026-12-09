@@ -30,13 +30,14 @@ from pyhaul import haul, PartialHaulError
 
 dest = Path("big.zip")
 with httpx.Client() as client:
+    result = None
     for _ in range(10):
         try:
             result = haul("https://example.com/big.zip", client, dest=dest)
             break
         except PartialHaulError:
             time.sleep(1)  # network error: wait, then resume
-    else:
+    if result is None:
         raise SystemExit("download failed")
 
 print(f"done: {dest.stat().st_size:,} bytes")
