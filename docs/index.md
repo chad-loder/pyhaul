@@ -22,13 +22,14 @@ Install [`pyhaul`](https://pypi.org/project/pyhaul/) from PyPI — pick the extr
 
     dest = Path("big.zip")
     with httpx.Client() as client:
+        result = None
         for _ in range(10):
             try:
                 result = haul("https://example.com/big.zip", client, dest=dest)
                 break
             except PartialHaulError:
                 time.sleep(1)  # network error: wait, then resume
-        else:
+        if result is None:
             raise SystemExit("download failed")
 
     print(f"done: {dest.stat().st_size:,} bytes")
@@ -50,13 +51,14 @@ Install [`pyhaul`](https://pypi.org/project/pyhaul/) from PyPI — pick the extr
     async def main():
         dest = Path("big.zip")
         async with aiohttp.ClientSession() as session:
+            result = None
             for _ in range(10):
                 try:
                     result = await haul_async("https://example.com/big.zip", session, dest=dest)
                     break
                 except PartialHaulError:
                     await asyncio.sleep(1)  # network error: wait, then resume
-            else:
+            if result is None:
                 raise SystemExit("download failed")
         print(f"done: {dest.stat().st_size:,} bytes")
 
@@ -78,13 +80,14 @@ Install [`pyhaul`](https://pypi.org/project/pyhaul/) from PyPI — pick the extr
 
     dest = Path("big.zip")
     with requests.Session() as session:
+        result = None
         for _ in range(10):
             try:
                 result = haul("https://example.com/big.zip", session, dest=dest)
                 break
             except PartialHaulError:
                 time.sleep(1)  # network error: wait, then resume
-        else:
+        if result is None:
             raise SystemExit("download failed")
 
     print(f"done: {dest.stat().st_size:,} bytes")
@@ -104,13 +107,14 @@ Install [`pyhaul`](https://pypi.org/project/pyhaul/) from PyPI — pick the extr
 
     dest = Path("big.zip")
     with niquests.Session() as session:
+        result = None
         for _ in range(10):
             try:
                 result = haul("https://example.com/big.zip", session, dest=dest)
                 break
             except PartialHaulError:
                 time.sleep(1)  # network error: wait, then resume
-        else:
+        if result is None:
             raise SystemExit("download failed")
 
     print(f"done: {dest.stat().st_size:,} bytes")
@@ -130,13 +134,14 @@ Install [`pyhaul`](https://pypi.org/project/pyhaul/) from PyPI — pick the extr
 
     dest = Path("big.zip")
     pool = urllib3.PoolManager()
+    result = None
     for _ in range(10):
         try:
             result = haul("https://example.com/big.zip", pool, dest=dest)
             break
         except PartialHaulError:
             time.sleep(1)  # network error: wait, then resume
-    else:
+    if result is None:
         raise SystemExit("download failed")
 
     print(f"done: {dest.stat().st_size:,} bytes")
@@ -159,13 +164,14 @@ Install [`pyhaul`](https://pypi.org/project/pyhaul/) from PyPI — pick the extr
     async def main():
         dest = Path("big.zip")
         async with wreq.Client() as client:
+            result = None
             for _ in range(10):
                 try:
                     result = await haul_async("https://example.com/big.zip", client, dest=dest)
                     break
                 except PartialHaulError:
                     await asyncio.sleep(1)  # network error: wait, then resume
-            else:
+            if result is None:
                 raise SystemExit("download failed")
         print(f"done: {dest.stat().st_size:,} bytes")
 
