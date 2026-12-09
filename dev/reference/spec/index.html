@@ -1435,10 +1435,15 @@ start over from byte 0, unless:</p>
 <li>If <code>Cursor % BlockSize &gt; 0</code>:</li>
 <li>Re-read the partial tail from <code>.part</code>.</li>
 <li>Compute its SHA-256 and verify against the <code>TailHash</code> TLV.</li>
+<li>Otherwise, if there are hashes, verify the last full block against the
+  last hash.</li>
 <li>On mismatch, reset the checkpoint and raise <code>ControlFileError</code>.</li>
 </ul>
 </li>
 </ol>
+<p>Earlier blocks are not re-read on a resume. When a <code>416</code> shows that <code>.part</code> is
+already complete, the engine MUST verify every block and the tail the same way
+before finalizing.</p>
 <p>If <code>.part</code> is missing or shorter than <code>Cursor</code>, the engine MUST start over from
 byte 0.</p>
 <h3 id="44-finalization">4.4. Finalization<a class="headerlink" href="#44-finalization" title="Permanent link">&para;</a></h3>
