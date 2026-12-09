@@ -165,6 +165,8 @@ def _win32_safe_open_path(path_str: str) -> str:
     if path_str.startswith((_WIN32_LONG_PREFIX, _WIN32_DEVICE_PREFIX)):
         return path_str
     absolute = ntpath.abspath(path_str)
+    # len() counts characters, and Windows counts UTF-16 units: a path with
+    # dozens of emoji can exceed the limit without getting the prefix.
     if max(len(path_str), len(absolute)) <= _WIN32_LONG_PATH_THRESHOLD:
         return path_str
     if absolute.startswith("\\\\"):  # \\server\share

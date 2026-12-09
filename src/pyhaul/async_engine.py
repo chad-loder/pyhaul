@@ -162,6 +162,7 @@ async def haul_async(  # noqa: C901, PLR0912 — stream loop + transport/error p
             stream_ended = False
             try:
                 async for chunk in chunks:
+                    # On the event loop: a thread switch per chunk costs more than the write.
                     store_chunk(fd, chunk, plan, prep, state)
                     if plan.bytes_since_flush >= flush_every:
                         await _in_thread(flush_dirty, fd, plan, prep)

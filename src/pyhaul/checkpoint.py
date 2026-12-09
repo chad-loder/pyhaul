@@ -153,6 +153,8 @@ class V1BinaryCodec:
 
         etag, reported_len, tail_hash = self._parse_extensions(data, h_size)
 
+        # The block hashes have no CRC. A damaged one gives a wrong tree hash, or
+        # a restart when its block is checked, but never a wrong file.
         hashes_data = data[h_size:]
         full_blocks, tail_length = divmod(cursor, b_size)
         if len(hashes_data) != full_blocks * 32:
@@ -200,6 +202,7 @@ class V1BinaryCodec:
             chunk_data = data[ptr : ptr + 3 + v_len]
             stored_crc = struct.unpack("<I", data[ptr + 3 + v_len : ptr + chunk_total_len])[0]
 
+            # The CRC catches damage, not tampering: whoever can write this file can write .part too.
             if zlib.crc32(chunk_data) != stored_crc:
                 raise ControlFileError(f"CRC mismatch in TLV Tag {tag_val}")
 
