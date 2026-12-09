@@ -19,10 +19,11 @@ import functools
 import importlib.util
 import logging
 import os
-import re
 import signal
 import sys
 import time
+from collections.abc import Generator
+from contextlib import contextmanager
 from enum import StrEnum
 from pathlib import Path
 from types import FrameType
@@ -36,7 +37,7 @@ from pyhaul._types import (
     PartialHaulError,
     ServerMisconfiguredError,
     UnexpectedStatusError,
-    parse_url,
+    require_url,
 )
 from pyhaul._version import __version__
 
@@ -68,44 +69,10 @@ _BYTE_CONFIG: Final = {
     ByteStandard.SI: (1000.0, ("B", "KB", "MB", "GB", "TB", "PB", "EB", "ZB", "YB")),
 }
 
-_base, _units = _BYTE_CONFIG[ByteStandard.IEC]
-# Every IEC name in :data:`_BYTE_CONFIG` (B … YiB) plus the usual shorthands (K, MB, T, …).
-_SIZE_SUFFIXES: dict[str, int] = {
-    alias: int(_base) ** mag
-    for mag, unit in enumerate(_units)
-    for alias in (unit.upper(), f"{unit.strip('iB')}B", unit.strip("iB"))
-}
-
-_SIZE_RE = re.compile(r"^(\d*\.?\d+)\s*([A-Z]*)$")
-
 
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
-
-
-def parse_size(value: str) -> int:
-    """Parse a human, IEC-1024 size into bytes (e.g. ``1M``, ``512K``, ``4 GiB``).
-
-    ``Content-Length`` and ``Content-Range`` in HTTP are plain decimal byte
-    counts (or a structured range), not ``1M``-style values—use :func:`int` or
-    a range parser for those, not this helper.
-    """
-    s = value.strip()
-    if not s:
-        raise argparse.ArgumentTypeError("empty size")
-    match = _SIZE_RE.match(s.upper())
-    if not match:
-        raise argparse.ArgumentTypeError(f"invalid size format: {value!r}")
-
-    digits, suffix = match.groups()
-    multiplier = _SIZE_SUFFIXES.get(suffix)
-    if multiplier is None:
-        raise argparse.ArgumentTypeError(f"unknown size suffix: {suffix!r}")
-    out = int(float(digits) * multiplier)
-    if out <= 0:
-        raise argparse.ArgumentTypeError(f"size must be positive: {value!r}")
-    return out
 
 
 def parse_header(raw: str) -> tuple[str, str]:
@@ -442,7 +409,8 @@ def _close_client(client: object) -> None:
 # ---------------------------------------------------------------------------
 
 
-def _install_signal_handlers() -> None:
+@contextmanager
+def _signal_handlers() -> Generator[None]:
     """First signal raises ``KeyboardInterrupt``, so ``haul()`` saves its progress; second signal hard-exits."""
     received = False
 
@@ -453,11 +421,17 @@ def _install_signal_handlers() -> None:
         received = True
         raise KeyboardInterrupt(signal.Signals(signum).name)
 
+    previous: dict[signal.Signals, Any] = {}
     for sig in (signal.SIGINT, signal.SIGTERM):
         try:
-            signal.signal(sig, handle)
+            previous[sig] = signal.signal(sig, handle)
         except (OSError, ValueError):
             log.debug("could not install handler for %s", sig)
+    try:
+        yield
+    finally:
+        for sig, handler in previous.items():
+            signal.signal(sig, handler or signal.SIG_DFL)
 
 
 def _configure_logging(verbosity: int) -> None:
@@ -494,7 +468,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     printer = Printer(quiet=args.quiet)
 
     try:
-        url = parse_url(args.url)
+        url = require_url(args.url)
     except ValueError as exc:
         printer.err(f"invalid URL: {exc}")
         return EXIT_USAGE
@@ -516,14 +490,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.user_agent:
         headers["User-Agent"] = args.user_agent
 
-    try:
-        _install_signal_handlers()
-        return _download_loop(url, client, dest, printer, headers=headers)
-    except KeyboardInterrupt as exc:
-        printer.info(f"{str(exc) or 'SIGINT'} received; resume state saved")
-        return EXIT_INTERRUPTED
-    finally:
-        _close_client(client)
+    with _signal_handlers():
+        try:
+            return _download_loop(url, client, dest, printer, headers=headers)
+        except KeyboardInterrupt as exc:
+            printer.info(f"{str(exc) or 'SIGINT'} received; resume state saved")
+            return EXIT_INTERRUPTED
+        finally:
+            _close_client(client)
 
 
 def _download_loop(  # noqa: PLR0911

@@ -17,7 +17,9 @@ __all__ = ["TransportHeaders", "TransportRequestOptions"]
 class TransportRequestOptions:
     """Per-request settings that adapters pass to the HTTP client.
 
-    ``None`` means "use the client's default".
+    ``None`` means "use the client's default".  ``verify`` works with requests
+    and niquests; aiohttp supports only ``False``, and httpx, urllib3 and wreq
+    ignore it.
     """
 
     timeout: float | tuple[float, float] | None = None

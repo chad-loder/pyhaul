@@ -99,6 +99,11 @@ def _existing_ancestor(path: str) -> str:
     return str(p)
 
 
+def _utf16_len(s: str) -> int:
+    """Length as Windows counts it; its file names may contain lone surrogates."""
+    return len(s.encode("utf-16-le", errors="surrogatepass")) // 2
+
+
 def _name_byte_len(name: str) -> int:
     """Filename length in the units the OS uses for its limit.
 
@@ -111,7 +116,7 @@ def _name_byte_len(name: str) -> int:
     pairs, so ``len(str)`` would undercount.
     """
     if sys.platform == "win32":
-        return len(name.encode("utf-16-le")) // 2
+        return _utf16_len(name)
     if sys.platform == "darwin":
         name = unicodedata.normalize("NFD", name)
     return len(name.encode("utf-8", errors="surrogateescape"))
@@ -165,9 +170,7 @@ def _win32_safe_open_path(path_str: str) -> str:
     if path_str.startswith((_WIN32_LONG_PREFIX, _WIN32_DEVICE_PREFIX)):
         return path_str
     absolute = ntpath.abspath(path_str)
-    # len() counts characters, and Windows counts UTF-16 units: a path with
-    # dozens of emoji can exceed the limit without getting the prefix.
-    if max(len(path_str), len(absolute)) <= _WIN32_LONG_PATH_THRESHOLD:
+    if max(_utf16_len(path_str), _utf16_len(absolute)) <= _WIN32_LONG_PATH_THRESHOLD:
         return path_str
     if absolute.startswith("\\\\"):  # \\server\share
         return _WIN32_LONG_PREFIX + "UNC" + absolute[1:]
@@ -213,15 +216,7 @@ def path_fits(
     path_limit = _get_path_max(parent_str)
 
     if sys.platform == "win32":
-        return len(effective_path) <= path_limit
+        return _utf16_len(effective_path) <= path_limit
 
     path_bytes = effective_path.encode("utf-8", errors="surrogateescape")
     return len(path_bytes) <= path_limit
-
-
-# -- public API: sidecar paths -----------------------------------------------
-
-
-def done_path_for(dest: Path) -> Path:
-    """Return the ``.done`` receipt path for a destination file."""
-    return dest.with_suffix(dest.suffix + ".done")
