@@ -1447,12 +1447,10 @@ response, delivered fewer.”</p>
 <p>Supported HTTP clients obey transfer framing, so pyhaul does <strong>not</strong> add a
 separate “bytes received vs <code>Content-Length</code>” gate for overflow: the raw-byte
 iterator stops at the framing boundary.</p>
-<p>When <strong><code>Content-Range</code></strong> uses an unknown instance length (<strong><code>bytes start-end/\*</code></strong>),
-<strong><code>plan.extent</code></strong> may be <strong><code>None</code></strong>. In that case there is no declared total to
-compare against, so an early-terminated chunked body cannot be detected as
-incomplete here — only as success. That combination is uncommon (e.g. some
-large object stores); fixing it in general would require extra requests (such as
-<strong><code>HEAD</code></strong>) that pyhaul deliberately avoids.</p>
+<p>When <strong><code>Content-Range</code></strong> hides the total (<strong><code>bytes start-end/\*</code></strong>), pyhaul takes
+<strong><code>end</code></strong> as the last byte of the file and expects every byte up to it. If such a
+server also sends only part of what was asked for, pyhaul can't tell and returns
+that part as the complete file.</p>
 <h2 id="sidecar-file-naming-and-preflight">Sidecar file naming and preflight<a class="headerlink" href="#sidecar-file-naming-and-preflight" title="Permanent link">&para;</a></h2>
 <p>All sidecar files are derived from the caller-provided destination path by
 appending suffixes:</p>

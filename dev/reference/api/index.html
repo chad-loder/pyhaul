@@ -2946,8 +2946,9 @@ probes and gets the size from its own response.</p>
 servers often answer <code>HEAD</code> incompletely or not at all.  The body is
 never downloaded, even if the server ignores <code>Range</code>.</p>
 <p><em>client</em> and <em>headers</em> work as in :func:<code>~pyhaul.engine.haul</code>.  <em>options</em>
-can override the client's timeout, TLS verification and redirect
-settings for these requests.</p>
+can override the client's timeout and redirect settings for these
+requests.  <code>verify</code> works with requests and niquests; aiohttp supports
+only <code>False</code>, and httpx, urllib3 and wreq ignore it.</p>
 <p>Raises :class:<code>~pyhaul.UnexpectedStatusError</code> if the server doesn't
 offer the file, including for a redirect that the client doesn't follow.
 All errors from the HTTP library propagate unwrapped, including
@@ -3230,7 +3231,9 @@ you download it.  Treat the values as hints.</p>
 
 
         <p>Per-request settings that adapters pass to the HTTP client.</p>
-<p><code>None</code> means "use the client's default".</p>
+<p><code>None</code> means "use the client's default".  <code>verify</code> works with requests
+and niquests; aiohttp supports only <code>False</code>, and httpx, urllib3 and wreq
+ignore it.</p>
 
 
 
