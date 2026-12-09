@@ -173,7 +173,13 @@ Before appending network data, the engine MUST validate:
     - If `Cursor % BlockSize > 0`:
       - Re-read the partial tail from `.part`.
       - Compute its SHA-256 and verify against the `TailHash` TLV.
-      - On mismatch, reset the checkpoint and raise `ControlFileError`.
+    - Otherwise, if there are hashes, verify the last full block against the
+      last hash.
+    - On mismatch, reset the checkpoint and raise `ControlFileError`.
+
+Earlier blocks are not re-read on a resume. When a `416` shows that `.part` is
+already complete, the engine MUST verify every block and the tail the same way
+before finalizing.
 
 If `.part` is missing or shorter than `Cursor`, the engine MUST start over from
 byte 0.

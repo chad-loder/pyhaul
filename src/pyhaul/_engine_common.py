@@ -309,6 +309,23 @@ def _restart(prep: PrepareHaul, state: HaulState, reason: str, *, maybe_empty: b
     raise PartialHaulError(f"{reason} — checkpoint reset")
 
 
+def _discard_damaged_part(prep: PrepareHaul, state: HaulState, problem: str) -> NoReturn:
+    """Reset the checkpoint so that the next call starts at byte 0."""
+    _reset_checkpoint(prep.ctrl_path, prep.start, prep.block_size)
+    state.valid_length = 0
+    state.hashes = []
+    raise ControlFileError(f"integrity error: {problem}")
+
+
+def _read_part(part_path: Path, offset: int, length: int) -> bytes:
+    with part_path.open("rb") as f:
+        f.seek(offset)
+        data = f.read(length)
+    if len(data) != length:
+        raise ControlFileError(f"could not re-read {length} bytes of {part_path.name} for hashing")
+    return data
+
+
 def _on_416(
     headers: TransportHeaders,
     prep: PrepareHaul,
@@ -338,8 +355,9 @@ def _on_416(
                 prep.part_path.touch()
             _trim_part_file(prep.part_path, prep.cursor)
 
-            # Re-read for tree hash
-            final_sha = HashBuilder.hash_file(prep.part_path, block_size=prep.block_size)
+            hb = HashBuilder.of_file(prep.part_path, block_size=prep.block_size)
+            if hb.completed_hashes != prep.hashes or hb.current_digest != prep.tail_hash:
+                _discard_damaged_part(prep, state, "saved bytes don't match their hashes")
 
             return finalize(
                 prep.dest_path,
@@ -347,7 +365,7 @@ def _on_416(
                 prep.ctrl_path,
                 state,
                 valid_length=prep.cursor,
-                sha256=final_sha,
+                sha256=hb.finalize(),
                 etag=resp_etag or prep.stored_etag,
                 content_type=content_type,
                 t0=prep.t0,
@@ -409,29 +427,18 @@ def _plan_206(
     # Resume hash state
     hb = HashBuilder(block_size=prep.block_size, initial_hashes=prep.hashes)
 
-    # A resume at a non-block boundary MUST re-read the partial tail of the
-    # last block to warm up the hasher.
-    num_full_blocks = len(prep.hashes)
-    bytes_hashed = num_full_blocks * prep.block_size
-    bytes_to_re_read = prep.cursor - bytes_hashed
-
-    if bytes_to_re_read > 0:
-        with prep.part_path.open("rb") as f:
-            f.seek(bytes_hashed)
-            tail = f.read(bytes_to_re_read)
-            if len(tail) != bytes_to_re_read:
-                raise ControlFileError(f"could not re-read {bytes_to_re_read} byte tail for hashing")
-
-            # Verify integrity of re-read tail
-            if prep.tail_hash:
-                actual_tail_hash = hashlib.sha256(tail).digest()
-                if actual_tail_hash != prep.tail_hash:
-                    _reset_checkpoint(prep.ctrl_path, prep.start, prep.block_size)
-                    state.valid_length = 0
-                    state.hashes = []
-                    raise ControlFileError("integrity error: local tail corruption detected")
-
-            hb.update(tail)
+    # Every resume checks the block that was written last: the partial one,
+    # which the hasher also needs, or else the last full one.
+    tail_start = len(prep.hashes) * prep.block_size
+    if prep.cursor > tail_start:
+        tail = _read_part(prep.part_path, tail_start, prep.cursor - tail_start)
+        if hashlib.sha256(tail).digest() != prep.tail_hash:
+            _discard_damaged_part(prep, state, "local tail corruption detected")
+        hb.update(tail)
+    elif prep.hashes:
+        block = _read_part(prep.part_path, tail_start - prep.block_size, prep.block_size)
+        if hashlib.sha256(block).digest() != prep.hashes[-1]:
+            _discard_damaged_part(prep, state, "the last saved block doesn't match its hash")
 
     state.block_size = prep.block_size
     state.valid_length = prep.cursor
