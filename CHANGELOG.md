@@ -9,6 +9,37 @@ Released versions are published to PyPI at <https://pypi.org/project/pyhaul/#his
 
 <!-- version list -->
 
+## v1.2.0 (2026-12-10) — [Release](https://github.com/chad-loder/pyhaul/releases/tag/v1.2.0) · [PyPI](https://pypi.org/project/pyhaul/1.2.0)
+
+Support for [impit](https://github.com/apify/impit), the HTTP client that impersonates browser TLS and
+HTTP/2 fingerprints. Install it with `pip install "pyhaul[impit]"`.
+
+### Features
+
+- **impit**: Pass an `impit.Client` or `impit.AsyncClient` to `haul()`, `haul_async()` or `probe()`.
+  Supports impit 0.12 and later ([#187](https://github.com/chad-loder/pyhaul/pull/187))
+- **impit**: impit always decompresses response bodies. When a server sends an encoded body despite
+  `Accept-Encoding: identity`, pyhaul raises `TransportUnsupportedError` before writing anything,
+  instead of saving bytes that would break resume and the hash
+  ([#187](https://github.com/chad-loder/pyhaul/pull/187))
+- **impit**: TLS failures map to `TransportTLSError`, and dropped connections and timeouts raise
+  `PartialHaulError` ([#187](https://github.com/chad-loder/pyhaul/pull/187))
+
+### Documentation
+
+- Add impit examples beside every other client, and notes on its timeouts, decompression and
+  redirects ([#187](https://github.com/chad-loder/pyhaul/pull/187))
+- Retry examples no longer sleep after the last attempt or report success after every attempt
+  failed ([#187](https://github.com/chad-loder/pyhaul/pull/187))
+- Quote `pip install` extras so the commands work in zsh
+  ([#187](https://github.com/chad-loder/pyhaul/pull/187))
+
+### Continuous Integration
+
+- Test impit at its minimum version on Python 3.12
+  ([#187](https://github.com/chad-loder/pyhaul/pull/187))
+
+
 ## v1.1.1 (2026-12-08) — [Release](https://github.com/chad-loder/pyhaul/releases/tag/v1.1.1) · [PyPI](https://pypi.org/project/pyhaul/1.1.1)
 
 Fixes for interrupted downloads, damaged files and the `pyhaul` command. Downloads started with
