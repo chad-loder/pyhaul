@@ -65,8 +65,8 @@ to the raw streaming layer: `response.raw.stream(decode_content=False)`
 for requests/urllib3, `response.iter_raw()` / `response.aiter_raw()`
 for httpx and niquests, `auto_decompress=False` for aiohttp, and
 per-request `gzip=False` (plus `brotli`, `deflate`, `zstd`) for wreq,
-whose default client decompresses. impit has no such switch per request,
-so pyhaul refuses an encoded body from it rather than save decoded bytes.
+whose default client decompresses. impit always decompresses, so pyhaul
+refuses an encoded body from it rather than save decoded bytes.
 The raw layers give you post-transfer-encoding,
 pre-content-encoding bytes — the exact bytes the server framed. But
 now you're responsible for understanding that "raw" doesn't mean

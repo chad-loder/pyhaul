@@ -6,14 +6,16 @@ import asyncio
 import contextlib
 import gzip
 import http.server
-import inspect
 import socket
 import threading
-from collections.abc import Generator
+from collections.abc import AsyncGenerator, Generator
 from concurrent.futures import ThreadPoolExecutor
+from importlib.metadata import version
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
+from packaging.version import Version
 
 pytest.importorskip("impit")
 
@@ -29,13 +31,24 @@ from pyhaul.transport.errors import (
     TransportTLSError,
     TransportUnsupportedError,
 )
-from pyhaul.transport.impit_adapter import AsyncImpitAdapter, SyncImpitAdapter, map_impit_transport_errors
+from pyhaul.transport.impit_adapter import (
+    AsyncImpitAdapter,
+    ImpitSyncTransportResponse,
+    SyncImpitAdapter,
+    map_impit_transport_errors,
+)
 from pyhaul.transport.types import TransportRequestOptions
+
+IMPIT_RELEASE = Version(version("impit")).release
+needs_truncation_errors = pytest.mark.skipif(
+    IMPIT_RELEASE < (0, 13), reason="impit < 0.13 ends a truncated body iterator silently"
+)
+needs_scheme_redirect_errors = pytest.mark.skipif(
+    IMPIT_RELEASE < (0, 15, 3), reason="impit < 0.15.3 reports a redirect to another scheme as HTTPError"
+)
 
 BODY = bytes(range(256)) * 256
 GZ_BODY = gzip.compress(BODY, mtime=0)
-
-impit_has_decompress = "decompress" in inspect.signature(impit.Client).parameters
 
 
 class _Handler(http.server.BaseHTTPRequestHandler):
@@ -172,21 +185,16 @@ def test_encoded_error_response_still_reports_status(base_url: str) -> None:
         assert resp.headers.get("content-encoding") == "gzip"
 
 
-@pytest.mark.skipif(not impit_has_decompress, reason="impit build lacks Client(decompress=...)")
-def test_sync_raw_body_with_decompress_off(base_url: str) -> None:
-    adapter = SyncImpitAdapter(impit.Client(decompress=False), decompress=False)  # type: ignore[call-arg]
-    assert _read_sync(adapter, f"{base_url}/gzip") == GZ_BODY
-
-
-@pytest.mark.skipif(not impit_has_decompress, reason="impit build lacks AsyncClient(decompress=...)")
-def test_async_raw_body_with_decompress_off(base_url: str) -> None:
-    adapter = AsyncImpitAdapter(impit.AsyncClient(decompress=False), decompress=False)  # type: ignore[call-arg]
-    assert asyncio.run(_read_async(adapter, f"{base_url}/gzip")) == GZ_BODY
-
-
+@needs_truncation_errors
 def test_sync_truncated_body_is_a_connection_error(base_url: str) -> None:
     with pytest.raises(TransportConnectionError):
         _read_sync(SyncImpitAdapter(impit.Client()), f"{base_url}/truncated")
+
+
+@needs_truncation_errors
+def test_async_truncated_body_is_a_connection_error(base_url: str) -> None:
+    with pytest.raises(TransportConnectionError):
+        asyncio.run(_read_async(AsyncImpitAdapter(impit.AsyncClient()), f"{base_url}/truncated"))
 
 
 def test_connection_refused_is_a_connection_error() -> None:
@@ -195,6 +203,8 @@ def test_connection_refused_is_a_connection_error() -> None:
         port = s.getsockname()[1]
     with pytest.raises(TransportConnectionError):
         _read_sync(SyncImpitAdapter(impit.Client()), f"http://127.0.0.1:{port}/")
+    with pytest.raises(TransportConnectionError):
+        asyncio.run(_read_async(AsyncImpitAdapter(impit.AsyncClient()), f"http://127.0.0.1:{port}/"))
 
 
 def test_certificate_failure_is_a_tls_error() -> None:
@@ -212,11 +222,6 @@ def test_plain_connect_failure_is_not_a_tls_error() -> None:
     with pytest.raises(TransportConnectionError) as e, map_impit_transport_errors():
         raise impit.ConnectError("Failed to connect to the server.\nReason: Connection refused (os error 61)")
     assert not isinstance(e.value, TransportTLSError)
-
-
-def test_status_error_is_an_http_error() -> None:
-    with pytest.raises(TransportHTTPError), map_impit_transport_errors():
-        impit.Response(503, url="http://example.invalid/").raise_for_status()
 
 
 def test_raise_for_status_is_an_http_error(base_url: str) -> None:
@@ -284,6 +289,61 @@ def test_request_options_reach_impit() -> None:
     ]
 
 
+def test_stream_without_follow_redirects_parameter_gets_none() -> None:
+    calls: list[dict[str, object]] = []
+
+    class _Client:
+        @contextlib.contextmanager
+        def stream(
+            self, method: str, url: str, headers: dict[str, str], timeout: float | None = None
+        ) -> Generator[impit.Response]:
+            calls.append({"method": method, "headers": headers, "timeout": timeout})
+            yield impit.Response(200, url=url)
+
+    adapter = SyncImpitAdapter(_Client())  # type: ignore[arg-type]
+    options = TransportRequestOptions(timeout=5.0, allow_redirects=True)
+    with adapter.stream_get(Url("http://example.invalid/f"), headers={}, options=options):
+        pass
+    assert calls == [{"method": "GET", "headers": {}, "timeout": 5.0}]
+
+
+def test_dict_headers_are_read() -> None:
+    response = SimpleNamespace(
+        status_code=200, url="http://example.invalid/f", headers={"content-encoding": "gzip", "etag": '"a"'}
+    )
+    view = ImpitSyncTransportResponse(response)  # type: ignore[arg-type]
+    assert view.headers.get("ETag") == '"a"'
+    with pytest.raises(TransportUnsupportedError, match="gzip"):
+        view.check_raw_body()
+
+
+def test_async_request_options_reach_impit() -> None:
+    calls: list[dict[str, object]] = []
+
+    class _AsyncClient:
+        @contextlib.asynccontextmanager
+        async def stream(self, method: str, url: str, **kwargs: object) -> AsyncGenerator[impit.Response]:
+            calls.append({"method": method, "url": url, **kwargs})
+            yield impit.Response(200, url=url)
+
+    adapter = AsyncImpitAdapter(_AsyncClient())  # type: ignore[arg-type]
+
+    async def run() -> None:
+        options = TransportRequestOptions(timeout=12.5, allow_redirects=True)
+        async with adapter.stream_get(Url("http://example.invalid/f"), headers={}, options=options):
+            pass
+        async with adapter.stream_head(
+            Url("http://example.invalid/f"), headers={}, options=TransportRequestOptions(timeout=(3.0, 9.0))
+        ):
+            pass
+
+    asyncio.run(run())
+    assert calls == [
+        {"method": "GET", "url": "http://example.invalid/f", "headers": {}, "timeout": 12.5, "follow_redirects": True},
+        {"method": "HEAD", "url": "http://example.invalid/f", "headers": {}},
+    ]
+
+
 def test_default_client_does_not_follow_redirects(
     redirect_server: tuple[str, type[_RedirectHandler]], tmp_path: Path
 ) -> None:
@@ -337,6 +397,7 @@ def test_redirect_loop_raises_too_many_redirects(
         haul(f"{base}/loop", impit.Client(follow_redirects=True, max_redirects=3), dest=tmp_path / "out.bin")
 
 
+@needs_scheme_redirect_errors
 def test_redirect_to_other_scheme_is_unsupported(redirect_server: tuple[str, type[_RedirectHandler]]) -> None:
     base, _ = redirect_server
     with pytest.raises(TransportUnsupportedError):

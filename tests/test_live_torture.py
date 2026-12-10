@@ -22,7 +22,6 @@ from pyhaul.checkpoint import LATEST_VERSION, Checkpoint, registry
 from pyhaul.persist import write_atomic
 from pyhaul.transport.errors import TransportUnsupportedError
 from tests.conftest import Request, ServerState, deterministic
-from tests.live_backends import impit_raw_body
 
 if TYPE_CHECKING:
     from tests.conftest import HttpTest
@@ -108,12 +107,13 @@ def test_content_encoded_body_is_saved_as_served_across_resume(http: HttpTest, e
     with a ``Content-Encoding`` gets them saved verbatim: ranges and lengths
     refer to the encoded bytes, so a client that decoded them would corrupt the
     resume and the hash. Only the gzip body is valid compressed data; the
-    others are bytes no decoder accepts, so any decoding attempt fails loudly."""
+    others are bytes no decoder accepts, so any decoding attempt fails loudly.
+    impit always decodes, so its adapter refuses the body instead."""
     raw = deterministic(64 * 1024, seed=7)
     data = gzip.compress(raw, mtime=0) if encoding == "gzip" else raw
     http.serve(data).send_content_encoding(encoding).truncate_206_body_after(len(data) // 3)
 
-    if http.backend.startswith("impit") and not impit_raw_body():
+    if http.backend.startswith("impit"):
         with pytest.raises(TransportUnsupportedError, match=encoding):
             http.haul()
         return

@@ -8,13 +8,13 @@ wraps it internally.
 
 | Extra | Client type | Async | Minimum | Install |
 | --- | --- | --- | --- | --- |
-| `httpx` | `httpx.Client` / `httpx.AsyncClient` | Yes | 0.27 | `pip install pyhaul[httpx]` |
-| `niquests` | `niquests.Session` / `niquests.AsyncSession` | Yes | 3.14 | `pip install pyhaul[niquests]` |
-| `aiohttp` | `aiohttp.ClientSession` | Async only | 3.10 | `pip install pyhaul[aiohttp]` |
-| `wreq` | `wreq.blocking.Client` / `wreq.Client` | Yes | 0.11 | `pip install pyhaul[wreq]` |
-| `impit` | `impit.Client` / `impit.AsyncClient` | Yes | 0.15 | `pip install pyhaul[impit]` |
-| `requests` | `requests.Session` | Sync only | 2.32 | `pip install pyhaul[requests]` |
-| `urllib3` | `urllib3.PoolManager` | Sync only | 2.0 | `pip install pyhaul[urllib3]` |
+| `httpx` | `httpx.Client` / `httpx.AsyncClient` | Yes | 0.27 | `pip install "pyhaul[httpx]"` |
+| `niquests` | `niquests.Session` / `niquests.AsyncSession` | Yes | 3.14 | `pip install "pyhaul[niquests]"` |
+| `aiohttp` | `aiohttp.ClientSession` | Async only | 3.10 | `pip install "pyhaul[aiohttp]"` |
+| `wreq` | `wreq.blocking.Client` / `wreq.Client` | Yes | 0.11 | `pip install "pyhaul[wreq]"` |
+| `impit` | `impit.Client` / `impit.AsyncClient` | Yes | 0.12 | `pip install "pyhaul[impit]"` |
+| `requests` | `requests.Session` | Sync only | 2.32 | `pip install "pyhaul[requests]"` |
+| `urllib3` | `urllib3.PoolManager` | Sync only | 2.0 | `pip install "pyhaul[urllib3]"` |
 
 ## Supported client versions
 
@@ -441,33 +441,24 @@ client = httpx.Client(
   from connect to the last body byte, and the client default is 30 seconds.
   Build the client with `timeout=None`, or with a timeout longer than your
   largest download. A per-request `(connect, read)` timeout tuple has no impit
-  equivalent and is ignored.
-- **Decompression.** impit 0.15 always decodes gzip, brotli, deflate, and zstd
+  equivalent and is not passed; the client timeout applies.
+- **Decompression.** impit always decodes gzip, brotli, deflate, and zstd
   bodies and keeps the original `Content-Encoding` and `Content-Length`
   headers, so a decoded body would corrupt resume offsets and hashes. pyhaul
   sends `Accept-Encoding: identity`, so most servers send raw bytes anyway.
   When a server sends an encoded body regardless, the download fails with
-  `TransportUnsupportedError` before anything is written. With an impit build
-  that supports `decompress=False`, turn decoding off on the client and tell
-  the adapter:
-
-    ```python
-    from pyhaul.transport.impit_adapter import SyncImpitAdapter
-
-    client = impit.Client(timeout=None, decompress=False)
-    result = haul(url, SyncImpitAdapter(client, decompress=False), dest="file.bin")
-    ```
-
+  `TransportUnsupportedError` before anything is written.
 - impit does not follow redirects unless the client is built with
   `follow_redirects=True` (up to `max_redirects`, default 20). Followed
   redirects keep pyhaul's `Range` and `If-Range` headers, so a resume through a
   redirect continues at the right offset; `Authorization` and `Cookie` are
   dropped when the redirect changes host, port, or scheme. A redirect loop
-  raises `impit.TooManyRedirects`.
-- TLS verification, proxies, and impersonation are client settings. TLS
-  certificate and handshake errors raise `impit.ConnectError`; other
-  connection, read, and timeout failures map to `TransportConnectionError`
-  and surface as `PartialHaulError`.
+  raises `impit.TooManyRedirects`. Before impit 0.15.3, `stream()` takes no
+  per-request redirect setting, so the client's `follow_redirects` always
+  applies.
+- TLS verification, proxies, and impersonation are client settings; set them
+  on the impit client. TLS errors map to `TransportTLSError`; read failures,
+  timeouts, and truncated bodies map to `TransportConnectionError`.
 
 ### urllib3
 

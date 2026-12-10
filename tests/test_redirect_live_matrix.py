@@ -17,7 +17,13 @@ from pyhaul.async_engine import haul_async
 from pyhaul.async_probe import probe_async
 from pyhaul.engine import haul
 from pyhaul.probe import probe
-from tests.live_backends import LIVE_ASYNC_BACKENDS, LIVE_BACKENDS, close_native, make_native
+from tests.live_backends import (
+    LIVE_ASYNC_BACKENDS,
+    LIVE_BACKENDS,
+    close_native,
+    make_native,
+    skip_unless_per_request_redirects,
+)
 from tests.redirect_support import (
     PinnedRedirectAsyncTransport,
     async_native_session,
@@ -42,6 +48,8 @@ def test_sync_redirect_follow_setting(
     allow_redirects: bool,
 ) -> None:
     pytest.importorskip(backend)
+    if allow_redirects:
+        skip_unless_per_request_redirects(backend)
     url, expected_body = redirect_server_url
     dest = tmp_path / f"sync_{backend}_{allow_redirects}.bin"
 
@@ -97,6 +105,8 @@ async def test_async_redirect_follow_setting(
     allow_redirects: bool,
 ) -> None:
     pytest.importorskip(backend)
+    if allow_redirects:
+        skip_unless_per_request_redirects(backend)
     url, expected_body = redirect_server_url
     dest = tmp_path / f"async_{backend}_{allow_redirects}.bin"
 

@@ -8,11 +8,11 @@ non-I/O logic with the sync path.
 
 | Library | Client type | Install |
 | --- | --- | --- |
-| httpx | `httpx.AsyncClient` | `pip install pyhaul[httpx]` |
-| aiohttp | `aiohttp.ClientSession` | `pip install pyhaul[aiohttp]` |
-| niquests | `niquests.AsyncSession` | `pip install pyhaul[niquests]` |
-| wreq | `wreq.Client` | `pip install pyhaul[wreq]` |
-| impit | `impit.AsyncClient` | `pip install pyhaul[impit]` |
+| httpx | `httpx.AsyncClient` | `pip install "pyhaul[httpx]"` |
+| aiohttp | `aiohttp.ClientSession` | `pip install "pyhaul[aiohttp]"` |
+| niquests | `niquests.AsyncSession` | `pip install "pyhaul[niquests]"` |
+| wreq | `wreq.Client` | `pip install "pyhaul[wreq]"` |
+| impit | `impit.AsyncClient` | `pip install "pyhaul[impit]"` |
 
 !!! tip "What about urllib3?"
     urllib3 is sync-only. For async downloads with urllib3, use
@@ -133,8 +133,8 @@ non-I/O logic with the sync path.
 !!! note
     pyhaul sets `auto_decompress=False` on aiohttp requests, and turns off
     wreq's gzip, brotli, deflate, and zstd decompression per request, to
-    ensure raw bytes for accurate resume. impit cannot turn decompression off
-    per request; see [impit](adapters.md#impit) for what that means. Your
+    ensure raw bytes for accurate resume. impit always decompresses; see
+    [impit](adapters.md#impit) for what that means. Your
     session's other settings (auth, proxies, timeouts) pass through unchanged.
 
 ## Concurrent downloads with TaskGroup
@@ -453,7 +453,7 @@ server or exhausting file descriptors:
 
 
     def _retryable(exc: BaseException) -> bool:
-        if isinstance(exc, (PartialHaulError, impit.TransportError)):
+        if isinstance(exc, PartialHaulError):
             return True
         return isinstance(exc, UnexpectedStatusError) and exc.is_transient
 

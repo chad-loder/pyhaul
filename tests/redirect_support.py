@@ -26,7 +26,7 @@ from pyhaul.transport.protocols import (
     TransportSession,
 )
 from pyhaul.transport.types import TransportHeaders, TransportRequestOptions
-from tests.live_backends import impit_raw_body, make_native, make_transport
+from tests.live_backends import make_native, make_transport
 
 CONTENT = b"redirect-matrix-download-body"
 ETAG = '"matrix-redirect"'
@@ -252,7 +252,7 @@ def make_async_inner_transport(backend: str, native: object) -> AsyncTransportSe
     if backend == "impit":
         from pyhaul.transport.impit_adapter import AsyncImpitAdapter
 
-        return AsyncImpitAdapter(native, decompress=not impit_raw_body())  # type: ignore[arg-type]
+        return AsyncImpitAdapter(native)  # type: ignore[arg-type]
     msg = f"unknown async backend {backend!r}"
     raise ValueError(msg)
 
@@ -282,8 +282,7 @@ async def async_native_session(backend: str) -> AsyncGenerator[object]:
     elif backend == "impit":
         import impit
 
-        impit_client = impit.AsyncClient(decompress=False) if impit_raw_body() else impit.AsyncClient()  # type: ignore[call-arg]
-        async with impit_client:
+        async with impit.AsyncClient() as impit_client:
             yield impit_client
     else:
         msg = f"unknown async backend {backend!r}"

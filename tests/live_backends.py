@@ -23,6 +23,20 @@ from typing import Any, cast
 
 from pyhaul.transport.protocols import TransportSession
 
+
+def skip_unless_per_request_redirects(backend: str) -> None:
+    """Skip when *backend* takes no per-request redirect setting (impit before 0.15.3)."""
+    if backend != "impit":
+        return
+    import inspect
+
+    import impit
+    import pytest
+
+    if "follow_redirects" not in inspect.signature(impit.Client.stream).parameters:
+        pytest.skip("installed impit has no per-request follow_redirects")
+
+
 ALL_SYNC_BACKENDS: tuple[str, ...] = ("niquests", "requests", "httpx", "urllib3", "wreq", "impit")
 ALL_ASYNC_BACKENDS: tuple[str, ...] = ("niquests", "aiohttp", "httpx", "wreq", "impit")
 
@@ -58,15 +72,6 @@ LIVE_BACKENDS: tuple[str, ...] = tuple(b for b in ALL_SYNC_BACKENDS if _in_matri
 LIVE_ASYNC_BACKENDS: tuple[str, ...] = tuple(b for b in ALL_ASYNC_BACKENDS if _in_matrix(f"async:{b}"))
 
 
-def impit_raw_body() -> bool:
-    """Whether the installed impit can turn off decompression (``Client(decompress=False)``)."""
-    import inspect
-
-    import impit
-
-    return "decompress" in inspect.signature(impit.Client).parameters
-
-
 def make_native(backend: str) -> object:
     """Construct a fresh native client for *backend* (caller owns lifecycle)."""
     if backend == "niquests":
@@ -92,7 +97,7 @@ def make_native(backend: str) -> object:
     if backend == "impit":
         import impit
 
-        return impit.Client(decompress=False) if impit_raw_body() else impit.Client()  # type: ignore[call-arg]
+        return impit.Client()
     msg = f"unknown transport backend {backend!r}"
     raise ValueError(msg)
 
@@ -122,7 +127,7 @@ def make_transport(backend: str, native: object) -> TransportSession:
     if backend == "impit":
         from pyhaul.transport.impit_adapter import SyncImpitAdapter
 
-        return SyncImpitAdapter(native, decompress=not impit_raw_body())  # type: ignore[arg-type]
+        return SyncImpitAdapter(native)  # type: ignore[arg-type]
     msg = f"unknown transport backend {backend!r}"
     raise ValueError(msg)
 

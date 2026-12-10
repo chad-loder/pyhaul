@@ -2096,7 +2096,7 @@ test-tools = [
 requires-dist = [
     { name = "aiohttp", marker = "extra == 'aiohttp'", specifier = ">=3.10" },
     { name = "httpx", marker = "extra == 'httpx'", specifier = ">=0.27" },
-    { name = "impit", marker = "extra == 'impit'", specifier = ">=0.15" },
+    { name = "impit", marker = "extra == 'impit'", specifier = ">=0.12" },
     { name = "niquests", marker = "extra == 'niquests'", specifier = ">=3.14" },
     { name = "requests", marker = "extra == 'requests'", specifier = ">=2.32" },
     { name = "urllib3", marker = "extra == 'urllib3'", specifier = ">=2.0" },
@@ -2108,7 +2108,7 @@ provides-extras = ["aiohttp", "httpx", "impit", "niquests", "requests", "urllib3
 compat-all = [
     { name = "aiohttp", specifier = ">=3.10" },
     { name = "httpx", specifier = ">=0.27" },
-    { name = "impit", specifier = ">=0.15" },
+    { name = "impit", specifier = ">=0.12" },
     { name = "niquests", specifier = ">=3.14" },
     { name = "requests", specifier = ">=2.32" },
     { name = "types-requests", specifier = ">=2.33.0.20260906" },
@@ -2146,7 +2146,7 @@ test = [
     { name = "anyio", specifier = ">=4.15.1" },
     { name = "httpx", specifier = ">=0.27" },
     { name = "hypothesis", specifier = ">=6.168.4" },
-    { name = "impit", specifier = ">=0.15" },
+    { name = "impit", specifier = ">=0.12" },
     { name = "niquests", specifier = ">=3.14" },
     { name = "pytest", specifier = ">=9.1.1" },
     { name = "pytest-cov", specifier = ">=7.1.0" },
