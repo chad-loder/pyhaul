@@ -19,7 +19,7 @@ Install [`pyhaul`](https://pypi.org/project/pyhaul/) from PyPI — pick the extr
 HTTP client:
 
 ```bash
-pip install pyhaul[httpx]   # or: niquests, requests, urllib3, aiohttp, wreq, impit
+pip install "pyhaul[httpx]"   # or: niquests, requests, urllib3, aiohttp, wreq, impit
 ```
 
 ```python
@@ -30,15 +30,14 @@ from pyhaul import haul, PartialHaulError
 
 dest = Path("big.zip")
 with httpx.Client() as client:
-    result = None
-    for _ in range(10):
+    for attempt in range(1, 11):
         try:
             result = haul("https://example.com/big.zip", client, dest=dest)
             break
         except PartialHaulError:
+            if attempt == 10:
+                raise
             time.sleep(1)  # network error: wait, then resume
-    if result is None:
-        raise SystemExit("download failed")
 
 print(f"done: {dest.stat().st_size:,} bytes")
 ```
