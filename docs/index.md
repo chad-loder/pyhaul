@@ -179,6 +179,29 @@ Install [`pyhaul`](https://pypi.org/project/pyhaul/) from PyPI — pick the extr
     asyncio.run(main())
     ```
 
+=== "impit"
+
+    ```bash
+    pip install pyhaul[impit]
+    ```
+
+    ```python
+    import impit
+    from pathlib import Path
+    from pyhaul import haul, PartialHaulError
+
+    dest = Path("big.zip")
+    with impit.Client(browser="chrome", timeout=None) as client:
+        for _ in range(10):
+            try:
+                result = haul("https://example.com/big.zip", client, dest=dest)
+                break
+            except PartialHaulError:
+                pass
+
+    print(f"done: {dest.stat().st_size:,} bytes")
+    ```
+
 ## Guarantees
 
 - **The destination file will not exist until download is complete.** Incomplete
@@ -210,7 +233,7 @@ Install [`pyhaul`](https://pypi.org/project/pyhaul/) from PyPI — pick the extr
 
 -   **[HTTP Client Adapters](guides/adapters.md)**
 
-    Use pyhaul with httpx, requests, aiohttp, niquests, wreq, or urllib3 — including
+    Use pyhaul with httpx, requests, aiohttp, niquests, wreq, impit, or urllib3 — including
     auth and session integration.
 
 -   **[API Reference](reference/api.md)**

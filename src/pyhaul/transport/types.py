@@ -18,8 +18,8 @@ class TransportRequestOptions:
     """Per-request settings that adapters pass to the HTTP client.
 
     ``None`` means "use the client's default".  ``verify`` works with requests
-    and niquests; aiohttp supports only ``False``, and httpx, urllib3 and wreq
-    ignore it.
+    and niquests; aiohttp supports only ``False``, and httpx, urllib3, wreq and
+    impit ignore it.
     """
 
     timeout: float | tuple[float, float] | None = None

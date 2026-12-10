@@ -44,8 +44,8 @@ def haul(  # noqa: C901 — stream loop + transport/error paths; keep linear
     """Download a single byte range to *dest*, resumably.
 
     *client* is your HTTP session — ``requests.Session``,
-    ``httpx.Client``, ``niquests.Session``, ``urllib3.PoolManager``, or
-    ``wreq.blocking.Client``.
+    ``httpx.Client``, ``niquests.Session``, ``urllib3.PoolManager``,
+    ``wreq.blocking.Client``, or ``impit.Client``.
 
     *url* is validated on entry; invalid schemes or missing hosts raise
     :class:`ValueError`.

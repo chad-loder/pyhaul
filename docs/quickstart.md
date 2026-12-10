@@ -44,6 +44,12 @@ what you already use:
     pip install pyhaul[wreq]
     ```
 
+=== "impit"
+
+    ```bash
+    pip install pyhaul[impit]
+    ```
+
 ## Download a file
 
 The entire API surface fits in one function: [`haul()`][pyhaul.engine.haul] (or [`haul_async()`][pyhaul.async_engine.haul_async] for

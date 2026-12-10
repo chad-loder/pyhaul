@@ -1,7 +1,7 @@
 """Live HTTP transport matrix helpers for the test suite.
 
-Every sync client (niquests, requests, httpx, urllib3, wreq) and async client
-(niquests, aiohttp, httpx, wreq) gets the same integration coverage via
+Every sync client (niquests, requests, httpx, urllib3, wreq, impit) and async
+client (niquests, aiohttp, httpx, wreq, impit) gets the same integration coverage via
 :class:`tests.conftest.HttpTest`.
 
 ``PYHAUL_LIVE_MATRIX=reduced`` keeps one third of the backends, chosen by
@@ -23,8 +23,8 @@ from typing import Any, cast
 
 from pyhaul.transport.protocols import TransportSession
 
-ALL_SYNC_BACKENDS: tuple[str, ...] = ("niquests", "requests", "httpx", "urllib3", "wreq")
-ALL_ASYNC_BACKENDS: tuple[str, ...] = ("niquests", "aiohttp", "httpx", "wreq")
+ALL_SYNC_BACKENDS: tuple[str, ...] = ("niquests", "requests", "httpx", "urllib3", "wreq", "impit")
+ALL_ASYNC_BACKENDS: tuple[str, ...] = ("niquests", "aiohttp", "httpx", "wreq", "impit")
 
 # Interleaves sync and async so each third holds both kinds. Reordering
 # changes which CI row runs which backend.
@@ -38,6 +38,8 @@ _ROTATION: tuple[str, ...] = (
     "sync:urllib3",
     "async:wreq",
     "sync:wreq",
+    "async:impit",
+    "sync:impit",
 )
 _OS_INDEX = {"linux": 0, "darwin": 1, "win32": 2}
 # Must match the Python version of the full rows in .github/workflows/ci.yml.
@@ -54,6 +56,15 @@ def _in_matrix(key: str) -> bool:
 
 LIVE_BACKENDS: tuple[str, ...] = tuple(b for b in ALL_SYNC_BACKENDS if _in_matrix(f"sync:{b}"))
 LIVE_ASYNC_BACKENDS: tuple[str, ...] = tuple(b for b in ALL_ASYNC_BACKENDS if _in_matrix(f"async:{b}"))
+
+
+def impit_raw_body() -> bool:
+    """Whether the installed impit can turn off decompression (``Client(decompress=False)``)."""
+    import inspect
+
+    import impit
+
+    return "decompress" in inspect.signature(impit.Client).parameters
 
 
 def make_native(backend: str) -> object:
@@ -78,6 +89,10 @@ def make_native(backend: str) -> object:
         import wreq.blocking
 
         return wreq.blocking.Client()
+    if backend == "impit":
+        import impit
+
+        return impit.Client(decompress=False) if impit_raw_body() else impit.Client()  # type: ignore[call-arg]
     msg = f"unknown transport backend {backend!r}"
     raise ValueError(msg)
 
@@ -104,6 +119,10 @@ def make_transport(backend: str, native: object) -> TransportSession:
         from pyhaul.transport.wreq_adapter import SyncWreqAdapter
 
         return SyncWreqAdapter(native)  # type: ignore[arg-type]
+    if backend == "impit":
+        from pyhaul.transport.impit_adapter import SyncImpitAdapter
+
+        return SyncImpitAdapter(native, decompress=not impit_raw_body())  # type: ignore[arg-type]
     msg = f"unknown transport backend {backend!r}"
     raise ValueError(msg)
 

@@ -154,6 +154,32 @@ The most straightforward approach — no dependencies:
     asyncio.run(main())
     ```
 
+=== "impit"
+
+    ```python
+    import asyncio
+    import impit
+    from pyhaul import haul_async, PartialHaulError, HaulState
+
+
+    async def main():
+        state = HaulState()
+
+        async with impit.AsyncClient(timeout=None) as client:
+            for attempt in range(1, 11):
+                try:
+                    result = await haul_async(url, client, dest="file.bin", state=state)
+                    print(f"done: {state.valid_length:,} bytes")
+                    return
+                except PartialHaulError as exc:
+                    print(f"attempt {attempt}: {exc.reason}")
+                    await asyncio.sleep(min(2**attempt, 30))
+            raise RuntimeError("download failed after 10 attempts")
+
+
+    asyncio.run(main())
+    ```
+
 ## tenacity
 
 [tenacity](https://tenacity.readthedocs.io/) is the standard Python retry
@@ -361,6 +387,35 @@ These examples treat anything over an hour (3600 seconds) as a permanent error. 
 
     async def main():
         async with wreq.Client() as client:
+            result = None
+            for attempt in range(1, 11):
+                try:
+                    result = await haul_async(url, client, dest="file.bin")
+                    break
+                except PartialHaulError:
+                    await asyncio.sleep(min(2**attempt, 30))
+                except UnexpectedStatusError as exc:
+                    wait = max(exc.retry_after_seconds or 0, min(2**attempt, 60))
+                    if not exc.is_transient or wait > 3600:
+                        raise  # 404, 403, etc., or the server asks for over an hour
+                    await asyncio.sleep(wait)
+            if result is None:
+                raise RuntimeError("download failed after 10 attempts")
+
+
+    asyncio.run(main())
+    ```
+
+=== "impit"
+
+    ```python
+    import asyncio
+    import impit
+    from pyhaul import haul_async, PartialHaulError, UnexpectedStatusError
+
+
+    async def main():
+        async with impit.AsyncClient(timeout=None) as client:
             result = None
             for attempt in range(1, 11):
                 try:

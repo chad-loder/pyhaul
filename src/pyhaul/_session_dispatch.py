@@ -1,7 +1,7 @@
 """Auto-coerce HTTP client objects into pyhaul transport sessions.
 
-Built-in adapters handle requests, niquests, httpx, urllib3, and wreq (sync)
-and niquests, httpx, aiohttp, and wreq (async).  Third-party
+Built-in adapters handle requests, niquests, httpx, urllib3, wreq, and impit
+(sync) and niquests, httpx, aiohttp, wreq, and impit (async).  Third-party
 packages can register additional adapters via :func:`register_sync_adapter`
 and :func:`register_async_adapter` — no monkeypatching required.
 
@@ -138,6 +138,30 @@ def _try_async_wreq(obj: object) -> AsyncTransportSession | None:
     return None
 
 
+def _try_impit(obj: object) -> TransportSession | None:
+    try:
+        import impit
+    except ImportError:
+        return None
+    if isinstance(obj, impit.Client):
+        from pyhaul.transport.impit_adapter import SyncImpitAdapter
+
+        return SyncImpitAdapter(obj)
+    return None
+
+
+def _try_async_impit(obj: object) -> AsyncTransportSession | None:
+    try:
+        import impit
+    except ImportError:
+        return None
+    if isinstance(obj, impit.AsyncClient):
+        from pyhaul.transport.impit_adapter import AsyncImpitAdapter
+
+        return AsyncImpitAdapter(obj)
+    return None
+
+
 # ---------------------------------------------------------------------------
 # Registries (immutable tuples; registration uses copy-on-write under lock)
 # ---------------------------------------------------------------------------
@@ -150,6 +174,7 @@ _sync_factories: tuple[SyncAdapterFactory, ...] = (
     _try_httpx,
     _try_urllib3,
     _try_wreq,
+    _try_impit,
 )
 
 _async_factories: tuple[AsyncAdapterFactory, ...] = (
@@ -157,6 +182,7 @@ _async_factories: tuple[AsyncAdapterFactory, ...] = (
     _try_async_httpx,
     _try_async_aiohttp,
     _try_async_wreq,
+    _try_async_impit,
 )
 
 
@@ -200,7 +226,7 @@ def coerce_sync_session(obj: object) -> TransportSession:
     raise TypeError(
         f"No sync adapter for {type(obj).__module__}.{type(obj).__qualname__}. "
         f"Install a pyhaul extra (pyhaul[niquests], pyhaul[requests], "
-        f"pyhaul[httpx], pyhaul[urllib3], pyhaul[wreq]) or call register_sync_adapter()."
+        f"pyhaul[httpx], pyhaul[urllib3], pyhaul[wreq], pyhaul[impit]) or call register_sync_adapter()."
     )
 
 
@@ -214,6 +240,6 @@ def coerce_async_session(obj: object) -> AsyncTransportSession:
             return result
     raise TypeError(
         f"No async adapter for {type(obj).__module__}.{type(obj).__qualname__}. "
-        f"Install a pyhaul extra (pyhaul[niquests], pyhaul[httpx], pyhaul[aiohttp], pyhaul[wreq]) "
+        f"Install a pyhaul extra (pyhaul[niquests], pyhaul[httpx], pyhaul[aiohttp], pyhaul[wreq], pyhaul[impit]) "
         f"or call register_async_adapter()."
     )

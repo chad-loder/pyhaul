@@ -2,7 +2,7 @@
 
 Exercises the ``TaskGroup`` + ``Semaphore`` concurrency pattern shown in
 ``docs/guides/async.md``, against a real threaded HTTP server, once per
-installed async client (httpx, aiohttp, niquests, wreq).
+installed async client (httpx, aiohttp, niquests, wreq, impit).
 """
 
 from __future__ import annotations
@@ -52,6 +52,11 @@ async def _make_async_client(backend: str) -> AsyncGenerator[object]:
         import wreq
 
         yield wreq.Client()
+    elif backend == "impit":
+        import impit
+
+        async with impit.AsyncClient() as client:
+            yield client
     else:
         msg = f"unknown async backend {backend!r}"
         raise ValueError(msg)
