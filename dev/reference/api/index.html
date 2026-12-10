@@ -2856,8 +2856,8 @@
 
         <p>Download a single byte range to <em>dest</em>, resumably.</p>
 <p><em>client</em> is your HTTP session — <code>requests.Session</code>,
-<code>httpx.Client</code>, <code>niquests.Session</code>, <code>urllib3.PoolManager</code>, or
-<code>wreq.blocking.Client</code>.</p>
+<code>httpx.Client</code>, <code>niquests.Session</code>, <code>urllib3.PoolManager</code>,
+<code>wreq.blocking.Client</code>, or <code>impit.Client</code>.</p>
 <p><em>url</em> is validated on entry; invalid schemes or missing hosts raise
 :class:<code>ValueError</code>.</p>
 <p><em>headers</em>, when provided, are merged with pyhaul's structural requirements.</p>
@@ -2899,7 +2899,8 @@ underlying HTTP library propagate unwrapped.</p>
 
         <p>Async equivalent of :func:<code>pyhaul.engine.haul</code>.</p>
 <p><em>client</em> is your async HTTP session — <code>httpx.AsyncClient</code>,
-<code>niquests.AsyncSession</code>, <code>aiohttp.ClientSession</code>, or <code>wreq.Client</code>.</p>
+<code>niquests.AsyncSession</code>, <code>aiohttp.ClientSession</code>, <code>wreq.Client</code>, or
+<code>impit.AsyncClient</code>.</p>
 <p><em>url</em> is validated on entry; invalid schemes or missing hosts raise
 :class:<code>ValueError</code>.</p>
 <p><em>headers</em>, when provided, are merged with pyhaul's structural requirements.</p>
@@ -2948,7 +2949,7 @@ never downloaded, even if the server ignores <code>Range</code>.</p>
 <p><em>client</em> and <em>headers</em> work as in :func:<code>~pyhaul.engine.haul</code>.  <em>options</em>
 can override the client's timeout and redirect settings for these
 requests.  <code>verify</code> works with requests and niquests; aiohttp supports
-only <code>False</code>, and httpx, urllib3 and wreq ignore it.</p>
+only <code>False</code>, and httpx, urllib3, wreq and impit ignore it.</p>
 <p>Raises :class:<code>~pyhaul.UnexpectedStatusError</code> if the server doesn't
 offer the file, including for a redirect that the client doesn't follow.
 All errors from the HTTP library propagate unwrapped, including
@@ -3232,8 +3233,8 @@ you download it.  Treat the values as hints.</p>
 
         <p>Per-request settings that adapters pass to the HTTP client.</p>
 <p><code>None</code> means "use the client's default".  <code>verify</code> works with requests
-and niquests; aiohttp supports only <code>False</code>, and httpx, urllib3 and wreq
-ignore it.</p>
+and niquests; aiohttp supports only <code>False</code>, and httpx, urllib3, wreq and
+impit ignore it.</p>
 
 
 

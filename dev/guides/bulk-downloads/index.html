@@ -1236,7 +1236,7 @@ knows the true valid length; the engine handles this on resume.</p>
 </div>
 <h2 id="parallel-downloads-with-threads-sync">Parallel downloads with threads (sync)<a class="headerlink" href="#parallel-downloads-with-threads-sync" title="Permanent link">&para;</a></h2>
 <p>For sync clients (<code>requests</code>, <code>httpx.Client</code>, <code>niquests.Session</code>, <code>urllib3</code>,
-<code>wreq.blocking.Client</code>),
+<code>wreq.blocking.Client</code>, <code>impit.Client</code>),
 use a thread pool. Each thread gets its own session or shares a thread-safe
 session:</p>
 <div class="python highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">time</span>
@@ -1266,7 +1266,7 @@ session:</p>
 <a id="__codelineno-1-25" name="__codelineno-1-25" href="#__codelineno-1-25"></a>        <span class="k">except</span> <span class="n">UnexpectedStatusError</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
 <a id="__codelineno-1-26" name="__codelineno-1-26" href="#__codelineno-1-26"></a>            <span class="n">wait</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="n">exc</span><span class="o">.</span><span class="n">retry_after_seconds</span> <span class="ow">or</span> <span class="mi">0</span><span class="p">,</span> <span class="nb">min</span><span class="p">(</span><span class="mi">2</span><span class="o">**</span><span class="n">attempt</span><span class="p">,</span> <span class="mi">60</span><span class="p">))</span>
 <a id="__codelineno-1-27" name="__codelineno-1-27" href="#__codelineno-1-27"></a>            <span class="k">if</span> <span class="n">attempt</span> <span class="o">==</span> <span class="n">MAX_RETRIES</span> <span class="ow">or</span> <span class="ow">not</span> <span class="n">exc</span><span class="o">.</span><span class="n">is_transient</span> <span class="ow">or</span> <span class="n">wait</span> <span class="o">&gt;</span> <span class="mi">3600</span><span class="p">:</span>
-<a id="__codelineno-1-28" name="__codelineno-1-28" href="#__codelineno-1-28"></a>                <span class="k">raise</span>  <span class="c1"># 404, 403, etc., or the server asks for over an hour</span>
+<a id="__codelineno-1-28" name="__codelineno-1-28" href="#__codelineno-1-28"></a>                <span class="k">raise</span>  <span class="c1"># 404, 403, etc., over an hour, or out of attempts</span>
 <a id="__codelineno-1-29" name="__codelineno-1-29" href="#__codelineno-1-29"></a>            <span class="n">time</span><span class="o">.</span><span class="n">sleep</span><span class="p">(</span><span class="n">wait</span><span class="p">)</span>
 <a id="__codelineno-1-30" name="__codelineno-1-30" href="#__codelineno-1-30"></a>    <span class="k">return</span> <span class="n">dest</span>  <span class="c1"># unreachable, but satisfies type checkers</span>
 <a id="__codelineno-1-31" name="__codelineno-1-31" href="#__codelineno-1-31"></a>
@@ -1288,14 +1288,15 @@ session:</p>
 <p class="admonition-title">Note</p>
 <p><code>requests.Session</code> is the only sync client that is <em>not</em> thread-safe.
 Create one session per thread, or switch to <code>niquests.Session</code>, <code>httpx.Client</code>,
-<code>urllib3.PoolManager</code>, or <code>wreq.blocking.Client</code> — all of which are thread-safe.</p>
+<code>urllib3.PoolManager</code>, <code>wreq.blocking.Client</code>, or <code>impit.Client</code> — all of which
+are thread-safe.</p>
 </div>
 <p>pyhaul also supports free-threaded Python 3.14 and 3.15 (<code>3.14t</code> and <code>3.15t</code>) with the
 clients that advertise support for it: requests, niquests, urllib3, aiohttp and, on 3.14
 only, wreq.</p>
 <h2 id="parallel-downloads-with-asyncio">Parallel downloads with asyncio<a class="headerlink" href="#parallel-downloads-with-asyncio" title="Permanent link">&para;</a></h2>
 <p>For async clients (<code>httpx.AsyncClient</code>, <code>aiohttp.ClientSession</code>,
-<code>niquests.AsyncSession</code>, <code>wreq.Client</code>), use <code>asyncio.TaskGroup</code> or <code>asyncio.gather</code>:</p>
+<code>niquests.AsyncSession</code>, <code>wreq.Client</code>, <code>impit.AsyncClient</code>), use <code>asyncio.TaskGroup</code> or <code>asyncio.gather</code>:</p>
 <div class="python highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">asyncio</span>
 <a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
 <a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>
@@ -1321,7 +1322,7 @@ only, wreq.</p>
 <a id="__codelineno-2-23" name="__codelineno-2-23" href="#__codelineno-2-23"></a>        <span class="k">except</span> <span class="n">UnexpectedStatusError</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
 <a id="__codelineno-2-24" name="__codelineno-2-24" href="#__codelineno-2-24"></a>            <span class="n">wait</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="n">exc</span><span class="o">.</span><span class="n">retry_after_seconds</span> <span class="ow">or</span> <span class="mi">0</span><span class="p">,</span> <span class="nb">min</span><span class="p">(</span><span class="mi">2</span><span class="o">**</span><span class="n">attempt</span><span class="p">,</span> <span class="mi">60</span><span class="p">))</span>
 <a id="__codelineno-2-25" name="__codelineno-2-25" href="#__codelineno-2-25"></a>            <span class="k">if</span> <span class="n">attempt</span> <span class="o">==</span> <span class="mi">10</span> <span class="ow">or</span> <span class="ow">not</span> <span class="n">exc</span><span class="o">.</span><span class="n">is_transient</span> <span class="ow">or</span> <span class="n">wait</span> <span class="o">&gt;</span> <span class="mi">3600</span><span class="p">:</span>
-<a id="__codelineno-2-26" name="__codelineno-2-26" href="#__codelineno-2-26"></a>                <span class="k">raise</span>  <span class="c1"># 404, 403, etc., or the server asks for over an hour</span>
+<a id="__codelineno-2-26" name="__codelineno-2-26" href="#__codelineno-2-26"></a>                <span class="k">raise</span>  <span class="c1"># 404, 403, etc., over an hour, or out of attempts</span>
 <a id="__codelineno-2-27" name="__codelineno-2-27" href="#__codelineno-2-27"></a>            <span class="k">await</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">sleep</span><span class="p">(</span><span class="n">wait</span><span class="p">)</span>
 <a id="__codelineno-2-28" name="__codelineno-2-28" href="#__codelineno-2-28"></a>    <span class="k">return</span> <span class="n">dest</span>
 <a id="__codelineno-2-29" name="__codelineno-2-29" href="#__codelineno-2-29"></a>

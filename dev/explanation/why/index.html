@@ -1316,7 +1316,9 @@ to the raw streaming layer: <code>response.raw.stream(decode_content=False)</cod
 for requests/urllib3, <code>response.iter_raw()</code> / <code>response.aiter_raw()</code>
 for httpx and niquests, <code>auto_decompress=False</code> for aiohttp, and
 per-request <code>gzip=False</code> (plus <code>brotli</code>, <code>deflate</code>, <code>zstd</code>) for wreq,
-whose default client decompresses. These give you post-transfer-encoding,
+whose default client decompresses. impit always decompresses, so pyhaul
+refuses an encoded body from it rather than save decoded bytes.
+The raw layers give you post-transfer-encoding,
 pre-content-encoding bytes — the exact bytes the server framed. But
 now you're responsible for understanding that "raw" doesn't mean
 "straight off the socket": on a persistent HTTP/1.1 connection,
