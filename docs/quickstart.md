@@ -11,37 +11,43 @@ what you already use:
 === "httpx"
 
     ```bash
-    pip install pyhaul[httpx]
+    pip install "pyhaul[httpx]"
     ```
 
 === "requests"
 
     ```bash
-    pip install pyhaul[requests]
+    pip install "pyhaul[requests]"
     ```
 
 === "niquests"
 
     ```bash
-    pip install pyhaul[niquests]
+    pip install "pyhaul[niquests]"
     ```
 
 === "aiohttp"
 
     ```bash
-    pip install pyhaul[aiohttp]
+    pip install "pyhaul[aiohttp]"
     ```
 
 === "urllib3"
 
     ```bash
-    pip install pyhaul[urllib3]
+    pip install "pyhaul[urllib3]"
     ```
 
 === "wreq"
 
     ```bash
-    pip install pyhaul[wreq]
+    pip install "pyhaul[wreq]"
+    ```
+
+=== "impit"
+
+    ```bash
+    pip install "pyhaul[impit]"
     ```
 
 ## Download a file
@@ -117,6 +123,8 @@ with httpx.Client() as client:
             break
         except PartialHaulError as exc:
             print(f"attempt {attempt}: {exc.reason} ({state.valid_length:,} bytes so far)")
+            if attempt == 10:
+                raise
             time.sleep(min(2**attempt, 30))
 ```
 

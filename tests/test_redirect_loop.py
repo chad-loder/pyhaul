@@ -12,7 +12,12 @@ import pytest
 from pyhaul._types import HaulError, PartialHaulError
 from pyhaul.async_engine import haul_async
 from pyhaul.engine import haul
-from tests.live_backends import LIVE_ASYNC_BACKENDS, LIVE_BACKENDS, close_native
+from tests.live_backends import (
+    LIVE_ASYNC_BACKENDS,
+    LIVE_BACKENDS,
+    close_native,
+    skip_unless_per_request_redirects,
+)
 from tests.redirect_support import (
     PinnedRedirectAsyncTransport,
     async_native_session,
@@ -45,6 +50,7 @@ def base_url() -> Generator[str]:
 @pytest.mark.parametrize("backend", LIVE_BACKENDS)
 def test_redirect_loop(backend: str, base_url: str, tmp_path: Path) -> None:
     pytest.importorskip(backend)
+    skip_unless_per_request_redirects(backend)
     native, transport = build_sync_pinned_transport(backend, allow_redirects=True)
     try:
         with pytest.raises(Exception, match=r".") as info:
@@ -58,6 +64,7 @@ def test_redirect_loop(backend: str, base_url: str, tmp_path: Path) -> None:
 @pytest.mark.parametrize("backend", LIVE_ASYNC_BACKENDS)
 async def test_redirect_loop_async(backend: str, base_url: str, tmp_path: Path) -> None:
     pytest.importorskip(backend)
+    skip_unless_per_request_redirects(backend)
     async with async_native_session(backend) as native:
         transport = PinnedRedirectAsyncTransport(make_async_inner_transport(backend, native), allow_redirects=True)
         with pytest.raises(Exception, match=r".") as info:

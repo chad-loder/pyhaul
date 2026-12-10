@@ -29,7 +29,7 @@ def probe(
     *client* and *headers* work as in :func:`~pyhaul.engine.haul`.  *options*
     can override the client's timeout and redirect settings for these
     requests.  ``verify`` works with requests and niquests; aiohttp supports
-    only ``False``, and httpx, urllib3 and wreq ignore it.
+    only ``False``, and httpx, urllib3, wreq and impit ignore it.
 
     Raises :class:`~pyhaul.UnexpectedStatusError` if the server doesn't
     offer the file, including for a redirect that the client doesn't follow.

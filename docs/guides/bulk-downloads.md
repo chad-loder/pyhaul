@@ -41,7 +41,7 @@ result = haul(url, client, dest="data.bin")
 ## Parallel downloads with threads (sync)
 
 For sync clients (`requests`, `httpx.Client`, `niquests.Session`, `urllib3`,
-`wreq.blocking.Client`),
+`wreq.blocking.Client`, `impit.Client`),
 use a thread pool. Each thread gets its own session or shares a thread-safe
 session:
 
@@ -73,7 +73,7 @@ def download_with_retry(client: httpx.Client, url: str, dest: Path) -> Path:
         except UnexpectedStatusError as exc:
             wait = max(exc.retry_after_seconds or 0, min(2**attempt, 60))
             if attempt == MAX_RETRIES or not exc.is_transient or wait > 3600:
-                raise  # 404, 403, etc., or the server asks for over an hour
+                raise  # 404, 403, etc., over an hour, or out of attempts
             time.sleep(wait)
     return dest  # unreachable, but satisfies type checkers
 
@@ -95,7 +95,8 @@ with httpx.Client() as client:
 !!! note
     `requests.Session` is the only sync client that is *not* thread-safe.
     Create one session per thread, or switch to `niquests.Session`, `httpx.Client`,
-    `urllib3.PoolManager`, or `wreq.blocking.Client` — all of which are thread-safe.
+    `urllib3.PoolManager`, `wreq.blocking.Client`, or `impit.Client` — all of which
+    are thread-safe.
 
 pyhaul also supports free-threaded Python 3.14 and 3.15 (`3.14t` and `3.15t`) with the
 clients that advertise support for it: requests, niquests, urllib3, aiohttp and, on 3.14
@@ -104,7 +105,7 @@ only, wreq.
 ## Parallel downloads with asyncio
 
 For async clients (`httpx.AsyncClient`, `aiohttp.ClientSession`,
-`niquests.AsyncSession`, `wreq.Client`), use `asyncio.TaskGroup` or `asyncio.gather`:
+`niquests.AsyncSession`, `wreq.Client`, `impit.AsyncClient`), use `asyncio.TaskGroup` or `asyncio.gather`:
 
 ```python
 import asyncio
@@ -132,7 +133,7 @@ async def download_one(client: httpx.AsyncClient, url: str, dest: Path) -> Path:
         except UnexpectedStatusError as exc:
             wait = max(exc.retry_after_seconds or 0, min(2**attempt, 60))
             if attempt == 10 or not exc.is_transient or wait > 3600:
-                raise  # 404, 403, etc., or the server asks for over an hour
+                raise  # 404, 403, etc., over an hour, or out of attempts
             await asyncio.sleep(wait)
     return dest
 

@@ -103,7 +103,8 @@ async def haul_async(  # noqa: C901, PLR0912 — stream loop + transport/error p
     """Async equivalent of :func:`pyhaul.engine.haul`.
 
     *client* is your async HTTP session — ``httpx.AsyncClient``,
-    ``niquests.AsyncSession``, ``aiohttp.ClientSession``, or ``wreq.Client``.
+    ``niquests.AsyncSession``, ``aiohttp.ClientSession``, ``wreq.Client``, or
+    ``impit.AsyncClient``.
 
     *url* is validated on entry; invalid schemes or missing hosts raise
     :class:`ValueError`.

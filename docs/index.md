@@ -11,7 +11,7 @@ Install [`pyhaul`](https://pypi.org/project/pyhaul/) from PyPI — pick the extr
 === "httpx"
 
     ```bash
-    pip install pyhaul[httpx]
+    pip install "pyhaul[httpx]"
     ```
 
     ```python
@@ -22,15 +22,14 @@ Install [`pyhaul`](https://pypi.org/project/pyhaul/) from PyPI — pick the extr
 
     dest = Path("big.zip")
     with httpx.Client() as client:
-        result = None
-        for _ in range(10):
+        for attempt in range(1, 11):
             try:
                 result = haul("https://example.com/big.zip", client, dest=dest)
                 break
             except PartialHaulError:
+                if attempt == 10:
+                    raise
                 time.sleep(1)  # network error: wait, then resume
-        if result is None:
-            raise SystemExit("download failed")
 
     print(f"done: {dest.stat().st_size:,} bytes")
     ```
@@ -38,7 +37,7 @@ Install [`pyhaul`](https://pypi.org/project/pyhaul/) from PyPI — pick the extr
 === "aiohttp"
 
     ```bash
-    pip install pyhaul[aiohttp]
+    pip install "pyhaul[aiohttp]"
     ```
 
     ```python
@@ -51,15 +50,14 @@ Install [`pyhaul`](https://pypi.org/project/pyhaul/) from PyPI — pick the extr
     async def main():
         dest = Path("big.zip")
         async with aiohttp.ClientSession() as session:
-            result = None
-            for _ in range(10):
+            for attempt in range(1, 11):
                 try:
                     result = await haul_async("https://example.com/big.zip", session, dest=dest)
                     break
                 except PartialHaulError:
+                    if attempt == 10:
+                        raise
                     await asyncio.sleep(1)  # network error: wait, then resume
-            if result is None:
-                raise SystemExit("download failed")
         print(f"done: {dest.stat().st_size:,} bytes")
 
 
@@ -69,7 +67,7 @@ Install [`pyhaul`](https://pypi.org/project/pyhaul/) from PyPI — pick the extr
 === "requests"
 
     ```bash
-    pip install pyhaul[requests]
+    pip install "pyhaul[requests]"
     ```
 
     ```python
@@ -80,15 +78,14 @@ Install [`pyhaul`](https://pypi.org/project/pyhaul/) from PyPI — pick the extr
 
     dest = Path("big.zip")
     with requests.Session() as session:
-        result = None
-        for _ in range(10):
+        for attempt in range(1, 11):
             try:
                 result = haul("https://example.com/big.zip", session, dest=dest)
                 break
             except PartialHaulError:
+                if attempt == 10:
+                    raise
                 time.sleep(1)  # network error: wait, then resume
-        if result is None:
-            raise SystemExit("download failed")
 
     print(f"done: {dest.stat().st_size:,} bytes")
     ```
@@ -96,7 +93,7 @@ Install [`pyhaul`](https://pypi.org/project/pyhaul/) from PyPI — pick the extr
 === "niquests"
 
     ```bash
-    pip install pyhaul[niquests]
+    pip install "pyhaul[niquests]"
     ```
 
     ```python
@@ -107,15 +104,14 @@ Install [`pyhaul`](https://pypi.org/project/pyhaul/) from PyPI — pick the extr
 
     dest = Path("big.zip")
     with niquests.Session() as session:
-        result = None
-        for _ in range(10):
+        for attempt in range(1, 11):
             try:
                 result = haul("https://example.com/big.zip", session, dest=dest)
                 break
             except PartialHaulError:
+                if attempt == 10:
+                    raise
                 time.sleep(1)  # network error: wait, then resume
-        if result is None:
-            raise SystemExit("download failed")
 
     print(f"done: {dest.stat().st_size:,} bytes")
     ```
@@ -123,7 +119,7 @@ Install [`pyhaul`](https://pypi.org/project/pyhaul/) from PyPI — pick the extr
 === "urllib3"
 
     ```bash
-    pip install pyhaul[urllib3]
+    pip install "pyhaul[urllib3]"
     ```
 
     ```python
@@ -134,15 +130,14 @@ Install [`pyhaul`](https://pypi.org/project/pyhaul/) from PyPI — pick the extr
 
     dest = Path("big.zip")
     pool = urllib3.PoolManager()
-    result = None
-    for _ in range(10):
+    for attempt in range(1, 11):
         try:
             result = haul("https://example.com/big.zip", pool, dest=dest)
             break
         except PartialHaulError:
+            if attempt == 10:
+                raise
             time.sleep(1)  # network error: wait, then resume
-    if result is None:
-        raise SystemExit("download failed")
 
     print(f"done: {dest.stat().st_size:,} bytes")
     pool.clear()
@@ -151,7 +146,7 @@ Install [`pyhaul`](https://pypi.org/project/pyhaul/) from PyPI — pick the extr
 === "wreq"
 
     ```bash
-    pip install pyhaul[wreq]
+    pip install "pyhaul[wreq]"
     ```
 
     ```python
@@ -164,19 +159,44 @@ Install [`pyhaul`](https://pypi.org/project/pyhaul/) from PyPI — pick the extr
     async def main():
         dest = Path("big.zip")
         async with wreq.Client() as client:
-            result = None
-            for _ in range(10):
+            for attempt in range(1, 11):
                 try:
                     result = await haul_async("https://example.com/big.zip", client, dest=dest)
                     break
                 except PartialHaulError:
+                    if attempt == 10:
+                        raise
                     await asyncio.sleep(1)  # network error: wait, then resume
-            if result is None:
-                raise SystemExit("download failed")
         print(f"done: {dest.stat().st_size:,} bytes")
 
 
     asyncio.run(main())
+    ```
+
+=== "impit"
+
+    ```bash
+    pip install "pyhaul[impit]"
+    ```
+
+    ```python
+    import time
+    import impit
+    from pathlib import Path
+    from pyhaul import haul, PartialHaulError
+
+    dest = Path("big.zip")
+    with impit.Client(browser="chrome", timeout=None) as client:
+        for attempt in range(1, 11):
+            try:
+                result = haul("https://example.com/big.zip", client, dest=dest)
+                break
+            except PartialHaulError:
+                if attempt == 10:
+                    raise
+                time.sleep(1)  # network error: wait, then resume
+
+    print(f"done: {dest.stat().st_size:,} bytes")
     ```
 
 ## Guarantees
@@ -210,7 +230,7 @@ Install [`pyhaul`](https://pypi.org/project/pyhaul/) from PyPI — pick the extr
 
 -   **[HTTP Client Adapters](guides/adapters.md)**
 
-    Use pyhaul with httpx, requests, aiohttp, niquests, wreq, or urllib3 — including
+    Use pyhaul with httpx, requests, aiohttp, niquests, wreq, impit, or urllib3 — including
     auth and session integration.
 
 -   **[API Reference](reference/api.md)**

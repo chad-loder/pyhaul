@@ -19,7 +19,6 @@ The most straightforward approach — no dependencies:
     state = HaulState()
 
     with httpx.Client() as client:
-        result = None
         for attempt in range(1, 11):
             try:
                 result = haul(url, client, dest="file.bin", state=state)
@@ -27,9 +26,9 @@ The most straightforward approach — no dependencies:
                 break
             except PartialHaulError as exc:
                 print(f"attempt {attempt}: {exc.reason}")
+                if attempt == 10:
+                    raise
                 time.sleep(min(2**attempt, 30))
-        if result is None:
-            raise RuntimeError("download failed after 10 attempts")
     ```
 
 === "aiohttp"
@@ -51,8 +50,9 @@ The most straightforward approach — no dependencies:
                     return
                 except PartialHaulError as exc:
                     print(f"attempt {attempt}: {exc.reason}")
+                    if attempt == 10:
+                        raise
                     await asyncio.sleep(min(2**attempt, 30))
-            raise RuntimeError("download failed after 10 attempts")
 
 
     asyncio.run(main())
@@ -68,7 +68,6 @@ The most straightforward approach — no dependencies:
     state = HaulState()
 
     with requests.Session() as session:
-        result = None
         for attempt in range(1, 11):
             try:
                 result = haul(url, session, dest="file.bin", state=state)
@@ -76,9 +75,9 @@ The most straightforward approach — no dependencies:
                 break
             except PartialHaulError as exc:
                 print(f"attempt {attempt}: {exc.reason}")
+                if attempt == 10:
+                    raise
                 time.sleep(min(2**attempt, 30))
-        if result is None:
-            raise RuntimeError("download failed after 10 attempts")
     ```
 
 === "niquests"
@@ -91,7 +90,6 @@ The most straightforward approach — no dependencies:
     state = HaulState()
 
     with niquests.Session() as session:
-        result = None
         for attempt in range(1, 11):
             try:
                 result = haul(url, session, dest="file.bin", state=state)
@@ -99,9 +97,9 @@ The most straightforward approach — no dependencies:
                 break
             except PartialHaulError as exc:
                 print(f"attempt {attempt}: {exc.reason}")
+                if attempt == 10:
+                    raise
                 time.sleep(min(2**attempt, 30))
-        if result is None:
-            raise RuntimeError("download failed after 10 attempts")
     ```
 
 === "urllib3"
@@ -114,7 +112,6 @@ The most straightforward approach — no dependencies:
     state = HaulState()
 
     pool = urllib3.PoolManager()
-    result = None
     for attempt in range(1, 11):
         try:
             result = haul(url, pool, dest="file.bin", state=state)
@@ -122,9 +119,9 @@ The most straightforward approach — no dependencies:
             break
         except PartialHaulError as exc:
             print(f"attempt {attempt}: {exc.reason}")
+            if attempt == 10:
+                raise
             time.sleep(min(2**attempt, 30))
-    if result is None:
-        raise RuntimeError("download failed after 10 attempts")
     pool.clear()
     ```
 
@@ -147,8 +144,36 @@ The most straightforward approach — no dependencies:
                     return
                 except PartialHaulError as exc:
                     print(f"attempt {attempt}: {exc.reason}")
+                    if attempt == 10:
+                        raise
                     await asyncio.sleep(min(2**attempt, 30))
-            raise RuntimeError("download failed after 10 attempts")
+
+
+    asyncio.run(main())
+    ```
+
+=== "impit"
+
+    ```python
+    import asyncio
+    import impit
+    from pyhaul import haul_async, PartialHaulError, HaulState
+
+
+    async def main():
+        state = HaulState()
+
+        async with impit.AsyncClient(timeout=None) as client:
+            for attempt in range(1, 11):
+                try:
+                    result = await haul_async(url, client, dest="file.bin", state=state)
+                    print(f"done: {state.valid_length:,} bytes")
+                    return
+                except PartialHaulError as exc:
+                    print(f"attempt {attempt}: {exc.reason}")
+                    if attempt == 10:
+                        raise
+                    await asyncio.sleep(min(2**attempt, 30))
 
 
     asyncio.run(main())
@@ -233,20 +258,19 @@ These examples treat anything over an hour (3600 seconds) as a permanent error. 
     from pyhaul import haul, PartialHaulError, UnexpectedStatusError
 
     with httpx.Client() as client:
-        result = None
         for attempt in range(1, 11):
             try:
                 result = haul(url, client, dest="file.bin")
                 break
             except PartialHaulError:
+                if attempt == 10:
+                    raise
                 time.sleep(min(2**attempt, 30))
             except UnexpectedStatusError as exc:
                 wait = max(exc.retry_after_seconds or 0, min(2**attempt, 60))
-                if not exc.is_transient or wait > 3600:
-                    raise  # 404, 403, etc., or the server asks for over an hour
+                if not exc.is_transient or wait > 3600 or attempt == 10:
+                    raise  # permanent status, over an hour, or out of attempts
                 time.sleep(wait)
-        if result is None:
-            raise RuntimeError("download failed after 10 attempts")
     ```
 
 === "aiohttp"
@@ -259,20 +283,19 @@ These examples treat anything over an hour (3600 seconds) as a permanent error. 
 
     async def main():
         async with aiohttp.ClientSession() as session:
-            result = None
             for attempt in range(1, 11):
                 try:
                     result = await haul_async(url, session, dest="file.bin")
                     break
                 except PartialHaulError:
+                    if attempt == 10:
+                        raise
                     await asyncio.sleep(min(2**attempt, 30))
                 except UnexpectedStatusError as exc:
                     wait = max(exc.retry_after_seconds or 0, min(2**attempt, 60))
-                    if not exc.is_transient or wait > 3600:
-                        raise  # 404, 403, etc., or the server asks for over an hour
+                    if not exc.is_transient or wait > 3600 or attempt == 10:
+                        raise  # permanent status, over an hour, or out of attempts
                     await asyncio.sleep(wait)
-            if result is None:
-                raise RuntimeError("download failed after 10 attempts")
 
 
     asyncio.run(main())
@@ -286,20 +309,19 @@ These examples treat anything over an hour (3600 seconds) as a permanent error. 
     from pyhaul import haul, PartialHaulError, UnexpectedStatusError
 
     with requests.Session() as session:
-        result = None
         for attempt in range(1, 11):
             try:
                 result = haul(url, session, dest="file.bin")
                 break
             except PartialHaulError:
+                if attempt == 10:
+                    raise
                 time.sleep(min(2**attempt, 30))
             except UnexpectedStatusError as exc:
                 wait = max(exc.retry_after_seconds or 0, min(2**attempt, 60))
-                if not exc.is_transient or wait > 3600:
-                    raise  # 404, 403, etc., or the server asks for over an hour
+                if not exc.is_transient or wait > 3600 or attempt == 10:
+                    raise  # permanent status, over an hour, or out of attempts
                 time.sleep(wait)
-        if result is None:
-            raise RuntimeError("download failed after 10 attempts")
     ```
 
 === "niquests"
@@ -310,20 +332,19 @@ These examples treat anything over an hour (3600 seconds) as a permanent error. 
     from pyhaul import haul, PartialHaulError, UnexpectedStatusError
 
     with niquests.Session() as session:
-        result = None
         for attempt in range(1, 11):
             try:
                 result = haul(url, session, dest="file.bin")
                 break
             except PartialHaulError:
+                if attempt == 10:
+                    raise
                 time.sleep(min(2**attempt, 30))
             except UnexpectedStatusError as exc:
                 wait = max(exc.retry_after_seconds or 0, min(2**attempt, 60))
-                if not exc.is_transient or wait > 3600:
-                    raise  # 404, 403, etc., or the server asks for over an hour
+                if not exc.is_transient or wait > 3600 or attempt == 10:
+                    raise  # permanent status, over an hour, or out of attempts
                 time.sleep(wait)
-        if result is None:
-            raise RuntimeError("download failed after 10 attempts")
     ```
 
 === "urllib3"
@@ -334,20 +355,19 @@ These examples treat anything over an hour (3600 seconds) as a permanent error. 
     from pyhaul import haul, PartialHaulError, UnexpectedStatusError
 
     pool = urllib3.PoolManager()
-    result = None
     for attempt in range(1, 11):
         try:
             result = haul(url, pool, dest="file.bin")
             break
         except PartialHaulError:
+            if attempt == 10:
+                raise
             time.sleep(min(2**attempt, 30))
         except UnexpectedStatusError as exc:
             wait = max(exc.retry_after_seconds or 0, min(2**attempt, 60))
-            if not exc.is_transient or wait > 3600:
-                raise  # 404, 403, etc., or the server asks for over an hour
+            if not exc.is_transient or wait > 3600 or attempt == 10:
+                raise  # permanent status, over an hour, or out of attempts
             time.sleep(wait)
-    if result is None:
-        raise RuntimeError("download failed after 10 attempts")
     pool.clear()
     ```
 
@@ -361,20 +381,47 @@ These examples treat anything over an hour (3600 seconds) as a permanent error. 
 
     async def main():
         async with wreq.Client() as client:
-            result = None
             for attempt in range(1, 11):
                 try:
                     result = await haul_async(url, client, dest="file.bin")
                     break
                 except PartialHaulError:
+                    if attempt == 10:
+                        raise
                     await asyncio.sleep(min(2**attempt, 30))
                 except UnexpectedStatusError as exc:
                     wait = max(exc.retry_after_seconds or 0, min(2**attempt, 60))
-                    if not exc.is_transient or wait > 3600:
-                        raise  # 404, 403, etc., or the server asks for over an hour
+                    if not exc.is_transient or wait > 3600 or attempt == 10:
+                        raise  # permanent status, over an hour, or out of attempts
                     await asyncio.sleep(wait)
-            if result is None:
-                raise RuntimeError("download failed after 10 attempts")
+
+
+    asyncio.run(main())
+    ```
+
+=== "impit"
+
+    ```python
+    import asyncio
+    import impit
+    from pyhaul import haul_async, PartialHaulError, UnexpectedStatusError
+
+
+    async def main():
+        async with impit.AsyncClient(timeout=None) as client:
+            for attempt in range(1, 11):
+                try:
+                    result = await haul_async(url, client, dest="file.bin")
+                    break
+                except PartialHaulError:
+                    if attempt == 10:
+                        raise
+                    await asyncio.sleep(min(2**attempt, 30))
+                except UnexpectedStatusError as exc:
+                    wait = max(exc.retry_after_seconds or 0, min(2**attempt, 60))
+                    if not exc.is_transient or wait > 3600 or attempt == 10:
+                        raise  # permanent status, over an hour, or out of attempts
+                    await asyncio.sleep(wait)
 
 
     asyncio.run(main())
@@ -417,6 +464,8 @@ for attempt in range(1, 11):
         result = haul(url, client, dest="file.bin", state=state)
         break
     except PartialHaulError:
+        if attempt == 10:
+            raise
         if state.bytes_read == 0:
             time.sleep(min(2**attempt, 30))
         # else: retry immediately — connection works, just dropped
@@ -436,6 +485,8 @@ for attempt in range(1, 11):
         result = haul(url, client, dest="file.bin", state=state)
         break
     except PartialHaulError:
+        if attempt == 10:
+            raise
         if state.reported_length:
             pct = state.valid_length / state.reported_length * 100
             print(f"attempt {attempt}: {pct:.1f}% complete, retrying…")

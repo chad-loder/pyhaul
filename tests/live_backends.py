@@ -1,7 +1,7 @@
 """Live HTTP transport matrix helpers for the test suite.
 
-Every sync client (niquests, requests, httpx, urllib3, wreq) and async client
-(niquests, aiohttp, httpx, wreq) gets the same integration coverage via
+Every sync client (niquests, requests, httpx, urllib3, wreq, impit) and async
+client (niquests, aiohttp, httpx, wreq, impit) gets the same integration coverage via
 :class:`tests.conftest.HttpTest`.
 
 ``PYHAUL_LIVE_MATRIX=reduced`` keeps one third of the backends, chosen by
@@ -23,8 +23,22 @@ from typing import Any, cast
 
 from pyhaul.transport.protocols import TransportSession
 
-ALL_SYNC_BACKENDS: tuple[str, ...] = ("niquests", "requests", "httpx", "urllib3", "wreq")
-ALL_ASYNC_BACKENDS: tuple[str, ...] = ("niquests", "aiohttp", "httpx", "wreq")
+
+def skip_unless_per_request_redirects(backend: str) -> None:
+    """Skip when *backend* takes no per-request redirect setting (impit before 0.15.3)."""
+    if backend != "impit":
+        return
+    import inspect
+
+    import impit
+    import pytest
+
+    if "follow_redirects" not in inspect.signature(impit.Client.stream).parameters:
+        pytest.skip("installed impit has no per-request follow_redirects")
+
+
+ALL_SYNC_BACKENDS: tuple[str, ...] = ("niquests", "requests", "httpx", "urllib3", "wreq", "impit")
+ALL_ASYNC_BACKENDS: tuple[str, ...] = ("niquests", "aiohttp", "httpx", "wreq", "impit")
 
 # Interleaves sync and async so each third holds both kinds. Reordering
 # changes which CI row runs which backend.
@@ -38,6 +52,8 @@ _ROTATION: tuple[str, ...] = (
     "sync:urllib3",
     "async:wreq",
     "sync:wreq",
+    "async:impit",
+    "sync:impit",
 )
 _OS_INDEX = {"linux": 0, "darwin": 1, "win32": 2}
 # Must match the Python version of the full rows in .github/workflows/ci.yml.
@@ -78,6 +94,10 @@ def make_native(backend: str) -> object:
         import wreq.blocking
 
         return wreq.blocking.Client()
+    if backend == "impit":
+        import impit
+
+        return impit.Client()
     msg = f"unknown transport backend {backend!r}"
     raise ValueError(msg)
 
@@ -104,6 +124,10 @@ def make_transport(backend: str, native: object) -> TransportSession:
         from pyhaul.transport.wreq_adapter import SyncWreqAdapter
 
         return SyncWreqAdapter(native)  # type: ignore[arg-type]
+    if backend == "impit":
+        from pyhaul.transport.impit_adapter import SyncImpitAdapter
+
+        return SyncImpitAdapter(native)  # type: ignore[arg-type]
     msg = f"unknown transport backend {backend!r}"
     raise ValueError(msg)
 

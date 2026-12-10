@@ -63,6 +63,9 @@ aiohttp = [
 wreq = [
     "wreq>=0.11",
 ]
+impit = [
+    "impit>=0.12",
+]
 
 [tool.hatch.version]
 path = "src/pyhaul/_version.py"
@@ -99,6 +102,7 @@ compat-all = [
     "urllib3>=2.0",
     "aiohttp>=3.10",
     "wreq>=0.11",
+    "impit>=0.12",
 ]
 test-tools = [
     "pytest>=9.1.1",

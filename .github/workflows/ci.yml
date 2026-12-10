@@ -405,7 +405,7 @@ jobs:
         run: |
           uv venv
           uv pip install --resolution lowest-direct --group test \
-            -e ".[niquests,requests,httpx,urllib3,aiohttp,wreq]"
+            -e ".[niquests,requests,httpx,urllib3,aiohttp,wreq,impit]"
       - name: pytest
         run: .venv/bin/pytest
 
@@ -446,7 +446,7 @@ jobs:
           name: Packages
           path: dist/
       - name: Install wheel with all extras
-        run: pip install "$(ls dist/pyhaul-*.whl)[niquests,requests,httpx,urllib3,aiohttp,wreq]"
+        run: pip install "$(ls dist/pyhaul-*.whl)[niquests,requests,httpx,urllib3,aiohttp,wreq,impit]"
       - name: Verify import
         run: python -c "import pyhaul; print(pyhaul.__version__)"
 

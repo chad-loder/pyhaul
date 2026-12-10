@@ -249,6 +249,10 @@ def make_async_inner_transport(backend: str, native: object) -> AsyncTransportSe
         from pyhaul.transport.wreq_adapter import AsyncWreqAdapter
 
         return AsyncWreqAdapter(native)  # type: ignore[arg-type]
+    if backend == "impit":
+        from pyhaul.transport.impit_adapter import AsyncImpitAdapter
+
+        return AsyncImpitAdapter(native)  # type: ignore[arg-type]
     msg = f"unknown async backend {backend!r}"
     raise ValueError(msg)
 
@@ -275,6 +279,11 @@ async def async_native_session(backend: str) -> AsyncGenerator[object]:
         import wreq
 
         yield wreq.Client()
+    elif backend == "impit":
+        import impit
+
+        async with impit.AsyncClient() as impit_client:
+            yield impit_client
     else:
         msg = f"unknown async backend {backend!r}"
         raise ValueError(msg)
