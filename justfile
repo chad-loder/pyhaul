@@ -138,8 +138,13 @@ release-tag version:
       echo "error: tag v{{ version }} already exists"
       exit 1
     fi
-    # Annotated so a tag.gpgSign config can sign it; a bare `git tag` then fails for want of a message.
-    git tag -a "v{{ version }}" -m "v{{ version }}"
+    # Release tags are immutable once pushed (tag ruleset), so an unsigned tag cannot be fixed later.
+    git tag -s "v{{ version }}" -m "v{{ version }}"
+    if ! git tag -v "v{{ version }}" >/dev/null 2>&1; then
+      git tag -d "v{{ version }}" >/dev/null
+      echo "error: tag v{{ version }} is not signed with a trusted key; check user.signingkey and gpg.ssh.allowedSignersFile"
+      exit 1
+    fi
     git push origin "v{{ version }}"
     echo "Tag v{{ version }} pushed. Release CI will build and publish."
 
